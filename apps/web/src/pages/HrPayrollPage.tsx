@@ -287,7 +287,11 @@ export function HrPayrollPage() {
         description="A folha será congelada e o evento hr.payroll.approved.v1 será publicado atomicamente no Outbox. Se o Financeiro estiver habilitado, a obrigação será gerada automaticamente."
         confirmLabel="Aprovar e Publicar"
         loading={approveMutation.isPending}
-        onConfirm={() => approveTarget && approveMutation.mutate(approveTarget.id)}
+        onConfirm={() => {
+          if (approveTarget) {
+            approveMutation.mutate(approveTarget.id);
+          }
+        }}
       />
     </div>
   );
