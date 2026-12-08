@@ -29,6 +29,11 @@ import {
   type ReceivableStatus,
 } from '../../domain/entities/state-machines.js';
 
+function toIsoDate(val: unknown): string {
+  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  return String(val).slice(0, 10);
+}
+
 const APPROVAL_THRESHOLD = Money.fromDecimal('10000.0000', 'BRL');
 
 export interface HistoricalIntegrationPreviewItem {
@@ -213,8 +218,8 @@ export class FinanceService implements DashboardWidgetProviderContract {
         bankAccountName: r.bank_account_name ? String(r.bank_account_name) : null,
         amount: Money.fromDecimal(String(r.amount)).toDecimalString(),
         currency: String(r.currency),
-        issueDate: String(r.issue_date).slice(0, 10),
-        dueDate: String(r.due_date).slice(0, 10),
+        issueDate: toIsoDate(r.issue_date),
+        dueDate: toIsoDate(r.due_date),
         paidAt: r.paid_at ? new Date(String(r.paid_at)).toISOString() : null,
         status: String(r.status) as PayableStatus,
         sourceModule: r.source_module ? String(r.source_module) : null,
@@ -364,7 +369,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
         vendorName: row.counterparty_name,
         amount: Money.fromDecimal(row.amount).toDecimalString(),
         currency: row.currency,
-        dueDate: String(row.due_date).slice(0, 10),
+        dueDate: toIsoDate(row.due_date),
         sourceModule: row.source_module,
         externalReference: row.external_reference,
       };
@@ -621,8 +626,8 @@ export class FinanceService implements DashboardWidgetProviderContract {
         amount: Money.fromDecimal(String(r.amount)).toDecimalString(),
         receivedAmount: Money.fromDecimal(String(r.received_amount)).toDecimalString(),
         currency: String(r.currency),
-        issueDate: String(r.issue_date).slice(0, 10),
-        dueDate: String(r.due_date).slice(0, 10),
+        issueDate: toIsoDate(r.issue_date),
+        dueDate: toIsoDate(r.due_date),
         receivedAt: r.received_at ? new Date(String(r.received_at)).toISOString() : null,
         status: String(r.status) as ReceivableStatus,
       }));

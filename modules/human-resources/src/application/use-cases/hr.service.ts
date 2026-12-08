@@ -34,6 +34,11 @@ import {
 } from '../../domain/entities/state-machines.js';
 import { calculateEmployeePayrollItem } from '../../domain/services/payroll-calculator.js';
 
+function toIsoDate(val: unknown): string {
+  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  return String(val).slice(0, 10);
+}
+
 export class HumanResourcesService
   implements HrHistoricalExportContract, DashboardWidgetProviderContract
 {
@@ -144,8 +149,8 @@ export class HumanResourcesService
         documentNumber: String(r.document_number),
         workEmail: r.work_email ? String(r.work_email) : null,
         phone: r.phone ? String(r.phone) : null,
-        hireDate: String(r.hire_date).slice(0, 10),
-        terminationDate: r.termination_date ? String(r.termination_date).slice(0, 10) : null,
+        hireDate: toIsoDate(r.hire_date),
+        terminationDate: r.termination_date ? toIsoDate(r.termination_date) : null,
         contractType: String(r.contract_type),
         baseSalary: String(r.base_salary),
         currency: String(r.currency),
@@ -371,8 +376,8 @@ export class HumanResourcesService
         employeeName: String(r.employee_name),
         employeeCode: String(r.employee_code),
         leaveType: String(r.leave_type),
-        startDate: String(r.start_date).slice(0, 10),
-        endDate: String(r.end_date).slice(0, 10),
+        startDate: toIsoDate(r.start_date),
+        endDate: toIsoDate(r.end_date),
         daysCount: Number(r.days_count),
         reason: r.reason ? String(r.reason) : null,
         status: String(r.status) as LeaveStatus,
@@ -483,7 +488,7 @@ export class HumanResourcesService
         id: String(r.id),
         companyId: String(r.company_id),
         referenceMonth: String(r.reference_month),
-        dueDate: String(r.due_date).slice(0, 10),
+        dueDate: toIsoDate(r.due_date),
         currency: String(r.currency),
         status: String(r.status) as PayrollStatus,
         employeeCount: Number(r.employee_count),
@@ -533,7 +538,7 @@ export class HumanResourcesService
           id: String(run.id),
           companyId: String(run.company_id),
           referenceMonth: String(run.reference_month),
-          dueDate: String(run.due_date).slice(0, 10),
+          dueDate: toIsoDate(run.due_date),
           currency: String(run.currency),
           status: String(run.status) as PayrollStatus,
           employeeCount: Number(run.employee_count),
@@ -810,7 +815,7 @@ export class HumanResourcesService
       const payload: HrPayrollApprovedV1 = {
         payrollRunId,
         referenceMonth: run.reference_month,
-        dueDate: String(run.due_date).slice(0, 10),
+        dueDate: toIsoDate(run.due_date),
         currency: run.currency,
         totalGrossAmount: Money.fromDecimal(run.total_gross).toDecimalString(),
         totalDeductionsAmount: Money.fromDecimal(run.total_deductions).toDecimalString(),
@@ -923,7 +928,7 @@ export class HumanResourcesService
           payrollRunId: String(run.id),
           companyId: String(run.company_id),
           referenceMonth: String(run.reference_month),
-          dueDate: String(run.due_date).slice(0, 10),
+          dueDate: toIsoDate(run.due_date),
           status: String(run.status),
           currency: String(run.currency),
           totalGrossAmount: Money.fromDecimal(String(run.total_gross)).toDecimalString(),
