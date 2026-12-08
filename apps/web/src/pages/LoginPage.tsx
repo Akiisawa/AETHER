@@ -24,8 +24,8 @@ interface LoginResponse {
 
 export function LoginPage() {
   const setSession = useSessionStore((s) => s.setSession);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('admin@apexindustrial.com.br');
+  const [password, setPassword] = useState('Aether#2026!');
   const [showPassword, setShowPassword] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [needsMfa, setNeedsMfa] = useState(false);
@@ -68,7 +68,7 @@ export function LoginPage() {
       setError(
         err instanceof Error
           ? err.message
-          : 'Não foi possível concluir o acesso. Verifique suas credenciais.',
+          : 'Não foi possível concluir o acesso. Verifique seu e-mail e sua senha.',
       );
     } finally {
       setLoading(false);
@@ -76,29 +76,28 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-[#09090B] text-[#F4F4F5] flex">
+    <div className="relative flex min-h-screen w-full overflow-hidden bg-[#09090B] text-[#F4F4F5]">
       {/* Full-bleed Milky Way Photographic Backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat scale-[1.02]"
+        className="pointer-events-none absolute inset-0 scale-[1.02] bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/login-bg.jpg')" }}
       />
 
-      {/* Refined Obsidian Atmospheric Scrims for Contrast & Depth */}
+      {/* Cinematic Obsidian Atmospheric Scrims — Stars shine through while keeping WCAG AA contrast */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090B]/75 via-[#09090B]/45 to-[#09090B]/92"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090B]/78 via-[#09090B]/42 to-[#09090B]/92"
       />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090B] via-transparent to-[#09090B]/55"
       />
 
-      {/* Main Responsive Split Container */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[1380px] flex-col justify-between px-6 py-8 lg:flex-row lg:items-center lg:gap-12 lg:px-14">
-        {/* Left Editorial Brand Showcase */}
+      {/* Main Split Editorial Layout */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[1380px] flex-col justify-between px-6 py-8 lg:flex-row lg:items-center lg:gap-14 lg:px-14">
+        {/* Left Institutional Showcase over the Starfield */}
         <section className="hidden lg:flex lg:max-w-xl flex-col justify-between self-stretch py-6">
-          {/* Top Brand Header */}
           <div className="inline-flex items-center gap-3.5">
             <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-[#09090B]/65 backdrop-blur-md">
               <DotEmblem size={26} />
@@ -113,7 +112,6 @@ export function LoginPage() {
             </div>
           </div>
 
-          {/* Center Hero Statement */}
           <div className="my-auto space-y-6">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#09090B]/55 px-3.5 py-1.5 text-[11px] font-medium tracking-wide text-[#E4E4E7] backdrop-blur-md">
               <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
@@ -125,41 +123,39 @@ export function LoginPage() {
             </h1>
 
             <p className="max-w-md text-sm leading-relaxed text-[#D4D4D8]">
-              Conecte pessoas, finanças e decisões estratégicas em um ambiente seguro,
-              auditável e construído para crescer no ritmo da sua operação.
+              Integre pessoas, finanças e indicadores estratégicos em um ambiente seguro,
+              auditável e projetado para crescer no ritmo da sua operação.
             </p>
 
-            {/* Quiet Architectural Highlights */}
             <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-              <div className="rounded-lg border border-white/10 bg-[#09090B]/55 p-3.5 backdrop-blur-md">
+              <div className="rounded-lg border border-white/12 bg-[#09090B]/58 p-3.5 backdrop-blur-md">
                 <div className="flex items-center gap-2 text-xs font-medium text-[#FFFFFF]">
-                  <Layers className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                  <Layers className="h-3.5 w-3.5 text-[#D4D4D8]" />
                   Arquitetura Modular
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-[#A1A1AA]">
-                  Ative e integre módulos conforme a maturidade de cada empresa, sem interrupções.
+                  Ative ou desative módulos conforme cada etapa do negócio, preservando todo o histórico.
                 </p>
               </div>
-              <div className="rounded-lg border border-white/10 bg-[#09090B]/55 p-3.5 backdrop-blur-md">
+              <div className="rounded-lg border border-white/12 bg-[#09090B]/58 p-3.5 backdrop-blur-md">
                 <div className="flex items-center gap-2 text-xs font-medium text-[#FFFFFF]">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                  Governança & Auditoria
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#D4D4D8]" />
+                  Segurança e Auditoria
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-[#A1A1AA]">
-                  Isolamento rigoroso por empresa, controle de permissões e trilha imutável de ações.
+                  Isolamento rigoroso por empresa, permissões granulares e rastreabilidade completa.
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Bottom Institutional DOT Signature */}
-          <div className="flex items-center justify-between border-t border-white/10 pt-5">
+          <div className="flex items-center justify-between border-t border-white/12 pt-5">
             <DotSignature subtitle />
-            <span className="text-[11px] text-[#A1A1AA]">AETHER · v1.0</span>
+            <span className="text-[11px] text-[#A1A1AA]">AETHER · Versão 1.0</span>
           </div>
         </section>
 
-        {/* Right Authentication Surface */}
+        {/* Right Sculpted Obsidian Login Card */}
         <section className="mx-auto flex w-full max-w-[430px] flex-col justify-center lg:mx-0">
           {/* Mobile Brand Header */}
           <div className="mb-6 flex flex-col items-center text-center lg:hidden">
@@ -174,16 +170,15 @@ export function LoginPage() {
             </span>
           </div>
 
-          {/* Sculpted Obsidian Card */}
-          <div className="rounded-xl border border-white/12 bg-[#09090B]/82 p-7 shadow-[0_24px_80px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:p-8">
+          <div className="rounded-xl border border-white/12 bg-[#09090B]/82 p-7 shadow-[0_24px_80px_rgba(0,0,0,0.78)] backdrop-blur-xl sm:p-8">
             <div className="space-y-1.5 border-b border-[#29292E]/80 pb-5">
               <h2 className="font-institutional text-xl font-semibold tracking-tight text-[#FFFFFF]">
                 {needsMfa ? 'Verificação em Duas Etapas' : 'Entrar na sua conta'}
               </h2>
               <p className="text-xs leading-relaxed text-[#A1A1AA]">
                 {needsMfa
-                  ? 'Informe o código de 6 dígitos gerado no seu aplicativo autenticador.'
-                  : 'Acesse o painel corporativo da sua organização com segurança.'}
+                  ? 'Informe o código de 6 dígitos exibido no seu aplicativo autenticador.'
+                  : 'Acesse o ambiente corporativo da sua organização com segurança.'}
               </p>
             </div>
 
@@ -306,13 +301,13 @@ export function LoginPage() {
               </Button>
             </form>
 
-            {/* Quick Demo Access Helper (1-click UX for testing different roles!) */}
+            {/* 1-Click Role Switcher for Demo Testing */}
             {!needsMfa && (
               <div className="mt-6 border-t border-[#29292E]/80 pt-5">
                 <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
                   <span className="inline-flex items-center gap-1.5 font-medium text-[#D4D4D8]">
                     <Sparkles className="h-3 w-3 text-[#A1A1AA]" />
-                    Acesso rápido de demonstração
+                    Perfis de demonstração
                   </span>
                   <span className="text-[#71717A]">Apex Industrial</span>
                 </div>
@@ -344,7 +339,6 @@ export function LoginPage() {
             )}
           </div>
 
-          {/* Mobile Institutional Signature */}
           <div className="mt-6 flex justify-center lg:hidden">
             <DotSignature subtitle />
           </div>

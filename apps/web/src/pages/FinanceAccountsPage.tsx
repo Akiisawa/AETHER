@@ -80,7 +80,7 @@ export function FinanceAccountsPage() {
         <div>
           <h1 className="text-xl font-semibold text-[#FFFFFF]">Contas Bancárias & Tesouraria</h1>
           <p className="text-xs text-[#A1A1AA]">
-            Saldos atualizados em tempo real via livro razão imutável (`finance.ledger_entries`).
+            Saldos atualizados em tempo real pelo livro razão financeiro imutável.
           </p>
         </div>
         <div className="flex items-center gap-2">

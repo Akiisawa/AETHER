@@ -53,7 +53,7 @@ export function FinanceCashFlowDrePage() {
       <div>
         <h1 className="text-xl font-semibold text-[#FFFFFF]">Fluxo de Caixa & DRE Gerencial</h1>
         <p className="text-xs text-[#A1A1AA]">
-          Consolidação decimal exata (DECIMAL 19,4) de entradas, saídas, margens e resultado operacional.
+          Consolidação de alta precisão das entradas, saídas, margens e resultado operacional do período.
         </p>
       </div>
 

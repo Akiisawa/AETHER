@@ -14,6 +14,7 @@ import {
   Select,
 } from '@aether/ui';
 import { apiFetch } from '../lib/api';
+import { CONTRACT_TYPE_LABELS } from '../lib/labels';
 import { useSessionStore } from '../store/session.store';
 import type { AuthMeResponse } from '../components/AppShell';
 
@@ -96,7 +97,7 @@ export function HrEmployeesPage({ me }: { me: AuthMeResponse }) {
       notify({
         tone: 'success',
         title: 'Colaborador admitido',
-        description: 'Vínculo criado e evento hr.employee.created.v1 publicado no Outbox.',
+        description: 'Cadastro e contrato trabalhista registrados com sucesso.',
       });
     },
     onError: (err) => {
@@ -161,7 +162,11 @@ export function HrEmployeesPage({ me }: { me: AuthMeResponse }) {
       {
         accessorKey: 'contractType',
         header: 'Regime',
-        cell: ({ row }) => <Badge variant="neutral">{row.original.contractType}</Badge>,
+        cell: ({ row }) => (
+          <Badge variant="neutral">
+            {CONTRACT_TYPE_LABELS[row.original.contractType] ?? row.original.contractType}
+          </Badge>
+        ),
       },
       {
         accessorKey: 'baseSalary',
@@ -262,7 +267,7 @@ export function HrEmployeesPage({ me }: { me: AuthMeResponse }) {
         open={createOpen}
         onOpenChange={setCreateOpen}
         title="Admitir Colaborador"
-        description="Cria ou vincula identidade em core.people e registra contrato trabalhista."
+        description="Registra o cadastro pessoal e o contrato trabalhista do novo colaborador."
         maxWidthClass="max-w-xl"
       >
         <form

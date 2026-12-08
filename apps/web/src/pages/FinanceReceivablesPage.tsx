@@ -13,6 +13,7 @@ import {
   Select,
 } from '@aether/ui';
 import { apiFetch } from '../lib/api';
+import { RECEIVABLE_STATUS_LABELS } from '../lib/labels';
 import { useSessionStore } from '../store/session.store';
 
 interface ReceivableRow {
@@ -141,7 +142,7 @@ export function FinanceReceivablesPage() {
           const st = row.original.status;
           return (
             <Badge variant={st === 'PAID' ? 'success' : st === 'PARTIALLY_PAID' ? 'info' : 'warning'}>
-              {st}
+              {RECEIVABLE_STATUS_LABELS[st] ?? st}
             </Badge>
           );
         },

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Check, X } from 'lucide-react';
 import { Badge, Button, Card, formatDateBr, Input, Modal, Select } from '@aether/ui';
 import { apiFetch } from '../lib/api';
+import { LEAVE_STATUS_LABELS, LEAVE_TYPE_LABELS } from '../lib/labels';
 import { useSessionStore } from '../store/session.store';
 
 interface LeaveRow {
@@ -93,7 +94,7 @@ export function HrLeavesPage() {
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-[#FFFFFF]">{lv.employeeName}</span>
                 <span className="font-mono text-[11px] text-[#71717A]">{lv.employeeCode}</span>
-                <Badge variant="neutral">{lv.leaveType}</Badge>
+                <Badge variant="neutral">{LEAVE_TYPE_LABELS[lv.leaveType] ?? lv.leaveType}</Badge>
                 <Badge
                   variant={
                     lv.status === 'APPROVED'
@@ -103,7 +104,7 @@ export function HrLeavesPage() {
                         : 'error'
                   }
                 >
-                  {lv.status}
+                  {LEAVE_STATUS_LABELS[lv.status] ?? lv.status}
                 </Badge>
               </div>
               <div className="text-xs text-[#A1A1AA]">

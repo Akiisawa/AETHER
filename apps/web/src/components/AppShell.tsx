@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AetherLogo, Badge, Button, cn, DotSignature, Input, Modal } from '@aether/ui';
 import { apiFetch } from '../lib/api';
+import { labelDeployment, labelLicenseStatus, labelModule } from '../lib/labels';
 import { useSessionStore } from '../store/session.store';
 
 export interface AuthMeResponse {
@@ -164,14 +165,14 @@ export function AppShell({
       '/finance/cash-flow': ['Financeiro', 'Fluxo de Caixa & DRE'],
       '/finance/accounts': ['Financeiro', 'Contas Bancárias'],
       '/finance/integrations/hr': ['Financeiro', 'Integração Histórica RH'],
-      '/control-center': ['Administração', 'AETHER Control Center'],
+      '/control-center': ['Administração', 'Central de Controle'],
     };
     return map[location.pathname] ?? ['AETHER', location.pathname];
   }, [location.pathname]);
 
   const flatRoutes = useMemo(() => {
     const list: Array<{ label: string; path: string }> = [
-      { label: 'AETHER Control Center', path: '/control-center' },
+      { label: 'Central de Controle', path: '/control-center' },
     ];
     for (const item of me.navigation) {
       if (item.children.length > 0) {
@@ -192,7 +193,7 @@ export function AppShell({
         <div className="flex items-center justify-between">
           <AetherLogo />
           <Badge variant="neutral" className="text-[10px]">
-            {me.organization.tenant.deploymentMode}
+            {labelDeployment(me.organization.tenant.deploymentMode)}
           </Badge>
         </div>
 
@@ -259,7 +260,7 @@ export function AppShell({
         {/* Enabled Modules */}
         <div>
           <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
-            Módulos Habilitados ({me.enabledModules.length})
+            Módulos Ativos ({me.enabledModules.length})
           </div>
           <div className="space-y-1">
             {me.navigation.map((item) => {
@@ -317,7 +318,7 @@ export function AppShell({
         {/* Governance & Settings */}
         <div>
           <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
-            Plataforma Core
+            Administração
           </div>
           <Link
             to="/control-center"
@@ -330,7 +331,7 @@ export function AppShell({
             )}
           >
             <Settings2 className="h-4 w-4 shrink-0" />
-            <span>Control Center</span>
+            <span>Central de Controle</span>
           </Link>
         </div>
       </nav>
@@ -341,7 +342,7 @@ export function AppShell({
           <div className="min-w-0">
             <div className="truncate text-xs font-medium text-[#F4F4F5]">{me.user.email}</div>
             <div className="text-[10px] text-[#71717A]">
-              Licença {me.license.status} · {me.license.daysRemaining}d
+              Licença {labelLicenseStatus(me.license.status)} · {me.license.daysRemaining} dias
             </div>
           </div>
           <button
@@ -524,7 +525,7 @@ export function AppShell({
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-medium">{n.title}</span>
                             <Badge variant={n.severity === 'warning' ? 'warning' : 'info'}>
-                              {n.moduleId}
+                              {labelModule(n.moduleId)}
                             </Badge>
                           </div>
                           <p className="mt-1 text-[11px] text-[#A1A1AA]">{n.body}</p>
@@ -548,7 +549,7 @@ export function AppShell({
       <Modal
         open={commandOpen}
         onOpenChange={setCommandOpen}
-        title="Command Palette"
+        title="Busca e Comandos Rápidos"
         description="Navegue rapidamente entre módulos ou pesquise colaboradores, empresas e lançamentos."
         maxWidthClass="max-w-xl"
       >
@@ -559,7 +560,7 @@ export function AppShell({
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Digite um comando, colaborador, conta a pagar ou módulo..."
+              placeholder="Digite o nome de uma tela, colaborador, conta a pagar ou empresa..."
               className="pl-9"
             />
           </div>
@@ -567,7 +568,7 @@ export function AppShell({
           {searchQuery.trim().length >= 2 && (searchResultsQuery.data ?? []).length > 0 && (
             <div className="space-y-1">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">
-                Resultados no Tenant
+                Resultados na Organização
               </div>
               {(searchResultsQuery.data ?? []).map((r) => (
                 <button

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, GitCompareArrows, SearchCheck } from 'lucide-react';
 import { Badge, Button, Card, formatCurrencyBrl, formatDateTimeBr, Input, Select } from '@aether/ui';
 import { apiFetch } from '../lib/api';
+import { RECONCILIATION_STATUS_LABELS } from '../lib/labels';
 import { useSessionStore } from '../store/session.store';
 
 interface PreviewResponse {
@@ -132,7 +133,7 @@ export function FinanceHrIntegrationPage() {
       {/* Step 1: Select Period */}
       <Card className="p-5 space-y-4">
         <div className="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">
-          Etapa 1 · Seleção de Período e Consulta via Contrato Público (`hr-historical-export`)
+          Etapa 1 · Seleção de Período e Consulta ao Recursos Humanos
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 items-end">
           <div>
@@ -172,7 +173,7 @@ export function FinanceHrIntegrationPage() {
 
           {!preview.hrModuleAvailable ? (
             <div className="rounded-md border border-[#F59E0B]/30 bg-[#F59E0B]/10 p-3 text-xs text-[#F59E0B]">
-              O módulo Recursos Humanos não está habilitado para este tenant. Habilite-o no Control Center para importar folhas históricas.
+              O módulo Recursos Humanos não está habilitado para esta organização. Habilite-o na Central de Controle para importar folhas históricas.
             </div>
           ) : (
             <>
@@ -259,7 +260,7 @@ export function FinanceHrIntegrationPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <Badge variant="success">{h.status}</Badge>
+                  <Badge variant="success">{RECONCILIATION_STATUS_LABELS[h.status] ?? h.status}</Badge>
                   <span className="tabular-nums text-[#71717A]">{formatDateTimeBr(h.executedAt)}</span>
                 </div>
               </div>

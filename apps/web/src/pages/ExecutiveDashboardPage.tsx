@@ -20,6 +20,12 @@ import {
   Skeleton,
 } from '@aether/ui';
 import { apiFetch } from '../lib/api';
+import {
+  labelAuditAction,
+  labelEntityType,
+  labelModule,
+  WIDGET_KIND_LABELS,
+} from '../lib/labels';
 import { useSessionStore } from '../store/session.store';
 
 interface ExecutiveResponse {
@@ -227,7 +233,7 @@ export function ExecutiveDashboardPage() {
             changePercent={metric.changePercent}
             trend={metric.trend}
             semanticIntent={metric.semanticIntent}
-            sourceModule={metric.sourceModule}
+            sourceModule={labelModule(metric.sourceModule)}
             definition={metric.definition}
             referencePeriod={metric.referencePeriod}
             updatedAt={metric.updatedAt}
@@ -251,7 +257,7 @@ export function ExecutiveDashboardPage() {
                   <h2 className="text-sm font-semibold text-[#F4F4F5]">{chart.title}</h2>
                   <p className="text-[11px] text-[#71717A]">{chart.subtitle}</p>
                 </div>
-                <Badge variant="neutral">{chart.sourceModule}</Badge>
+                <Badge variant="neutral">{labelModule(chart.sourceModule)}</Badge>
               </div>
               <div className="mt-3">
                 <ObsidianChart
@@ -270,11 +276,11 @@ export function ExecutiveDashboardPage() {
         </div>
       ) : (
         <EmptyState
-          title="Nenhum módulo operacional com gráficos habilitado"
-          description="Habilite Recursos Humanos ou Financeiro no AETHER Control Center para que seus indicadores e séries históricas apareçam automaticamente aqui."
+          title="Nenhum módulo operacional com gráficos ativo"
+          description="Habilite Recursos Humanos ou Financeiro na Central de Controle para que os indicadores e séries históricas apareçam automaticamente aqui."
           action={
             <Button variant="primary" size="sm" onClick={() => navigate('/control-center')}>
-              Abrir Control Center
+              Abrir Central de Controle
             </Button>
           }
         />
@@ -308,7 +314,7 @@ export function ExecutiveDashboardPage() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-[#F4F4F5]">{al.title}</span>
                     <Badge variant={al.severity === 'error' ? 'error' : 'warning'}>
-                      {al.sourceModule}
+                      {labelModule(al.sourceModule)}
                     </Badge>
                   </div>
                   <p className="mt-1 text-[11px] text-[#A1A1AA]">{al.description}</p>
@@ -333,11 +339,13 @@ export function ExecutiveDashboardPage() {
               <div key={act.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <Badge variant="neutral">{act.moduleId}</Badge>
-                    <span className="font-mono text-[11px] text-[#F4F4F5] truncate">{act.action}</span>
+                    <Badge variant="neutral">{labelModule(act.moduleId)}</Badge>
+                    <span className="text-xs font-medium text-[#F4F4F5] truncate">
+                      {labelAuditAction(act.action)}
+                    </span>
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#71717A]">
-                    {act.entityType} · {act.actorEmail ?? 'sistema'}
+                    {labelEntityType(act.entityType)} · {act.actorEmail ?? 'Sistema'}
                   </div>
                 </div>
                 <span className="shrink-0 tabular-nums text-[11px] text-[#71717A]">
@@ -367,7 +375,7 @@ export function ExecutiveDashboardPage() {
                 <div>
                   <div className="font-medium text-[#F4F4F5]">{w.title}</div>
                   <div className="text-[11px] text-[#71717A]">
-                    {w.moduleName} · {w.kind.toUpperCase()}
+                    {w.moduleName} · {WIDGET_KIND_LABELS[w.kind] ?? w.kind}
                   </div>
                 </div>
                 <input

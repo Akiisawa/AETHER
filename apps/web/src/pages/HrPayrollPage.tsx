@@ -99,8 +99,8 @@ export function HrPayrollPage() {
       void queryClient.invalidateQueries({ queryKey: ['dashboard-executive'] });
       notify({
         tone: 'success',
-        title: 'Folha aprovada e publicada',
-        description: 'Evento hr.payroll.approved.v1 disparado no Outbox (integrado automaticamente se Financeiro estiver ativo).',
+        title: 'Folha aprovada com sucesso',
+        description: 'A obrigação financeira foi enviada automaticamente ao módulo Financeiro (quando ativo).',
       });
     },
     onError: (err) => notify({ tone: 'error', title: 'Erro na aprovação', description: err instanceof Error ? err.message : '' }),
@@ -284,8 +284,8 @@ export function HrPayrollPage() {
         open={Boolean(approveTarget)}
         onOpenChange={(o) => !o && setApproveTarget(null)}
         title={`Aprovar folha ${approveTarget?.referenceMonth ?? ''}?`}
-        description="A folha será congelada e o evento hr.payroll.approved.v1 será publicado atomicamente no Outbox. Se o Financeiro estiver habilitado, a obrigação será gerada automaticamente."
-        confirmLabel="Aprovar e Publicar"
+        description="Após a aprovação, os valores da competência serão bloqueados para edição. Se o módulo Financeiro estiver ativo, a conta a pagar correspondente será gerada automaticamente."
+        confirmLabel="Confirmar Aprovação"
         loading={approveMutation.isPending}
         onConfirm={() => {
           if (approveTarget) {

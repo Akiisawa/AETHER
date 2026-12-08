@@ -13,6 +13,7 @@ import {
   Select,
 } from '@aether/ui';
 import { apiFetch } from '../lib/api';
+import { labelModule, PAYABLE_STATUS_LABELS } from '../lib/labels';
 import { useSessionStore } from '../store/session.store';
 
 interface PayableRow {
@@ -37,6 +38,7 @@ export function FinancePayablesPage() {
   const [payBankId, setPayBankId] = useState('');
   const [reverseTarget, setReverseTarget] = useState<PayableRow | null>(null);
   const [reverseReason, setReverseReason] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
   const [form, setForm] = useState({
     description: '',
@@ -114,8 +116,8 @@ export function FinancePayablesPage() {
       void queryClient.invalidateQueries({ queryKey: ['dashboard-executive'] });
       notify({
         tone: 'success',
-        title: 'Pagamento liquidado',
-        description: 'Saldo bancário debitado e evento finance.payment.completed.v1 publicado.',
+        title: 'Pagamento liquidado com sucesso',
+        description: 'Saldo bancário atualizado e módulos integrados notificados.',
       });
     },
     onError: (err) => notify({ tone: 'error', title: 'Erro ao liquidar', description: err instanceof Error ? err.message : '' }),
@@ -150,7 +152,7 @@ export function FinancePayablesPage() {
           <div>
             <div className="font-mono text-xs text-[#F4F4F5]">{row.original.documentNumber}</div>
             {row.original.sourceModule && row.original.sourceModule !== 'finance' && (
-              <Badge variant="info" className="mt-0.5 text-[9px]">{row.original.sourceModule}</Badge>
+              <Badge variant="info" className="mt-0.5 text-[9px]">{labelModule(row.original.sourceModule)}</Badge>
             )}
           </div>
         ),
@@ -194,7 +196,7 @@ export function FinancePayablesPage() {
             CANCELLED: 'error',
             REVERSED: 'error',
           };
-          return <Badge variant={map[st]}>{st}</Badge>;
+          return <Badge variant={map[st]}>{PAYABLE_STATUS_LABELS[st] ?? st}</Badge>;
         },
       },
       {
@@ -236,6 +238,10 @@ export function FinancePayablesPage() {
   );
 
   const expenseCategories = (categoriesQuery.data ?? []).filter((c) => c.kind === 'EXPENSE');
+  const filteredPayables = useMemo(() => {
+    const list = payablesQuery.data ?? [];
+    return statusFilter === 'ALL' ? list : list.filter((p) => p.status === statusFilter);
+  }, [payablesQuery.data, statusFilter]);
 
   return (
     <div className="space-y-6">
@@ -252,8 +258,32 @@ export function FinancePayablesPage() {
         </Button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5">
+        {[
+          { key: 'ALL', label: 'Todos' },
+          { key: 'PENDING_APPROVAL', label: 'Aguardando Aprovação' },
+          { key: 'APPROVED', label: 'Aprovados' },
+          { key: 'OPEN', label: 'Em Aberto' },
+          { key: 'PAID', label: 'Pagos' },
+          { key: 'REVERSED', label: 'Estornados' },
+        ].map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            onClick={() => setStatusFilter(chip.key)}
+            className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              statusFilter === chip.key
+                ? 'border-white bg-[#FFFFFF] text-[#09090B]'
+                : 'border-[#29292E] bg-[#141417] text-[#A1A1AA] hover:text-[#FFFFFF]'
+            }`}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
       <DataTable
-        data={payablesQuery.data ?? []}
+        data={filteredPayables}
         columns={columns}
         searchPlaceholder="Buscar documento, fornecedor ou descrição..."
         exportFileName="aether-financeiro-contas-pagar"
@@ -335,7 +365,7 @@ export function FinancePayablesPage() {
         open={Boolean(reverseTarget)}
         onOpenChange={(o) => !o && setReverseTarget(null)}
         title={`Estorno Formal — ${reverseTarget?.documentNumber ?? ''}`}
-        description="O registro original será preservado como REVERSED e um lançamento compensatório restaurará o saldo."
+        description="O registro original será mantido no histórico como Estornado e um lançamento compensatório restaurará o saldo bancário."
       >
         <div className="space-y-3">
           <label className="text-xs text-[#A1A1AA]">Justificativa obrigatória (mín. 10 caracteres) *</label>

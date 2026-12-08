@@ -4,6 +4,33 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient
 import { Building2, KeyRound, LogOut, PackageCheck, Plus, Server, ShieldAlert } from 'lucide-react';
 import { Badge, Button, Card, DotEmblem, DotLogoLockup, DotSignature, formatCurrencyBrl, formatDateTimeBr, Input, Modal, Select } from '@aether/ui';
 
+const DOT_ENV_LABELS: Record<string, string> = {
+  CLOUD: 'Nuvem',
+  ON_PREMISE: 'Servidor Local',
+  PRIVATE_CLOUD: 'Nuvem Privada',
+};
+
+const DOT_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: 'Ativa',
+  REVOKED: 'Revogada',
+  EXPIRED: 'Expirada',
+  HEALTHY: 'Saudável',
+  PENDING_CUSTOMER_APPROVAL: 'Aguardando Aprovação do Cliente',
+};
+
+const DOT_ROLE_LABELS: Record<string, string> = {
+  DOT_SUPER_ADMIN: 'Super Administrador DOT',
+  DOT_COMMERCIAL: 'Comercial DOT',
+  DOT_SUPPORT: 'Suporte Técnico DOT',
+  DOT_RELEASE_ENG: 'Engenharia de Release DOT',
+};
+
+const DOT_MOD_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard Executivo',
+  'human-resources': 'Recursos Humanos',
+  finance: 'Financeiro',
+};
+
 const qc = new QueryClient();
 
 function useDotApi(token: string | null) {
@@ -196,7 +223,9 @@ function DotConsoleWorkspace({
           <Badge variant="accent">Governança AETHER · Equipe DOT</Badge>
         </div>
         <div className="flex items-center gap-3 text-xs">
-          <span className="text-[#A1A1AA]">{operator.fullName} ({operator.role})</span>
+          <span className="text-[#A1A1AA]">
+            {operator.fullName} ({DOT_ROLE_LABELS[operator.role] ?? operator.role})
+          </span>
           <Button variant="ghost" size="xs" onClick={onLogout}>
             <LogOut className="h-3.5 w-3.5" /> Sair
           </Button>
@@ -237,13 +266,13 @@ function DotConsoleWorkspace({
               <Card key={t.id} className="p-5 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-[#FFFFFF]">{t.tradeName}</span>
-                  <Badge variant="info">{t.deploymentMode}</Badge>
+                  <Badge variant="info">{DOT_ENV_LABELS[t.deploymentMode] ?? t.deploymentMode}</Badge>
                 </div>
-                <div className="font-mono text-[#71717A]">slug: {t.slug} · CNPJ {t.documentNumber}</div>
+                <div className="font-mono text-[#71717A]">identificador: {t.slug} · CNPJ {t.documentNumber}</div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   <Badge variant="neutral">Plano: {t.activePlan ?? '—'}</Badge>
                   <Badge variant="neutral">{t.userCount} usuário(s)</Badge>
-                  {t.enabledModules.map((m) => <Badge key={m} variant="success">{m}</Badge>)}
+                  {t.enabledModules.map((m) => <Badge key={m} variant="success">{DOT_MOD_LABELS[m] ?? m}</Badge>)}
                 </div>
               </Card>
             ))}
@@ -255,11 +284,13 @@ function DotConsoleWorkspace({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-[#FFFFFF]">{l.customerName}</span>
-                    <Badge variant={l.status === 'ACTIVE' ? 'success' : 'neutral'}>{l.status}</Badge>
-                    <Badge variant="info">{l.environment}</Badge>
+                    <Badge variant={l.status === 'ACTIVE' ? 'success' : 'neutral'}>
+                      {DOT_STATUS_LABELS[l.status] ?? l.status}
+                    </Badge>
+                    <Badge variant="info">{DOT_ENV_LABELS[l.environment] ?? l.environment}</Badge>
                   </div>
                   <div className="text-[#A1A1AA]">
-                    Plano {l.planCode} · Limite {l.maxUsers} usuários · Módulos: {l.modules.join(', ')} · Válida até {formatDateTimeBr(l.validUntil)}
+                    Plano {l.planCode} · Limite {l.maxUsers} usuários · Módulos: {l.modules.map((m) => DOT_MOD_LABELS[m] ?? m).join(', ')} · Válida até {formatDateTimeBr(l.validUntil)}
                   </div>
                 </div>
                 <Button variant="outline" size="xs" onClick={() => setSignedPreview(JSON.stringify(l.signedLicense, null, 2))}>
@@ -299,7 +330,7 @@ function DotConsoleWorkspace({
                   <div className="font-semibold text-[#FFFFFF]">{i.customerName} — {i.instanceLabel}</div>
                   <div className="font-mono text-[#71717A]">{i.hostname ?? 'rede-interna'} · Core v{i.coreVersion}</div>
                 </div>
-                <Badge variant="success">{i.status}</Badge>
+                <Badge variant="success">{DOT_STATUS_LABELS[i.status] ?? i.status}</Badge>
               </Card>
             ))}
           </Tabs.Content>
@@ -314,7 +345,7 @@ function DotConsoleWorkspace({
                   <div className="font-semibold text-[#FFFFFF]">{g.customerName}</div>
                   <div className="text-[#A1A1AA]">{g.reason} · {g.operatorEmail}</div>
                 </div>
-                <Badge variant="warning">{g.status}</Badge>
+                <Badge variant="warning">{DOT_STATUS_LABELS[g.status] ?? g.status}</Badge>
               </Card>
             ))}
           </Tabs.Content>
@@ -364,9 +395,9 @@ function DotConsoleWorkspace({
             {(tenantsQ.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.tradeName}</option>)}
           </Select>
           <Select value={licForm.environment} onChange={(e) => setLicForm({ ...licForm, environment: e.target.value })}>
-            <option value="ON_PREMISE">ON_PREMISE (Verificação Offline)</option>
-            <option value="CLOUD">CLOUD</option>
-            <option value="PRIVATE_CLOUD">PRIVATE_CLOUD</option>
+            <option value="ON_PREMISE">Servidor Local (Verificação Offline)</option>
+            <option value="CLOUD">Nuvem (AETHER Cloud)</option>
+            <option value="PRIVATE_CLOUD">Nuvem Privada</option>
           </Select>
           <Input value={licForm.modulesCsv} onChange={(e) => setLicForm({ ...licForm, modulesCsv: e.target.value })} placeholder="dashboard,human-resources,finance" />
           <Input value={licForm.contractRef} onChange={(e) => setLicForm({ ...licForm, contractRef: e.target.value })} placeholder="Referência de contrato" />

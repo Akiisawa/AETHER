@@ -30,11 +30,11 @@ function ModuleDisabledFallback({ moduleName }: { moduleName: string }) {
   const navigate = useNavigate();
   return (
     <EmptyState
-      title={`Módulo ${moduleName} desabilitado`}
-      description="Este módulo não está habilitado para o tenant atual. Todos os dados históricos permanecem preservados e podem ser reativados no AETHER Control Center."
+      title={`Módulo ${moduleName} desativado`}
+      description="Este módulo está desativado no momento para a sua organização. Todos os dados e históricos continuam preservados e você pode reativá-lo a qualquer instante."
       action={
         <Button variant="primary" size="sm" onClick={() => navigate('/control-center')}>
-          Gerenciar no Control Center
+          Reativar na Central de Controle
         </Button>
       }
     />
