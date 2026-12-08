@@ -1,0 +1,32 @@
+{
+  "name": "@aether/core",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@aether/authentication": "workspace:*",
+    "@aether/authorization": "workspace:*",
+    "@aether/contracts": "workspace:*",
+    "@aether/database": "workspace:*",
+    "@aether/event-bus": "workspace:*",
+    "@aether/module-sdk": "workspace:*",
+    "@aether/observability": "workspace:*",
+    "@aether/validation": "workspace:*",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,1921 @@
+# AETHER
+### Enterprise Resource Planning
+### Developed by DOT — Design, Operação e Tecnologia
+
+## 1. PAPEL E RESPONSABILIDADE
+
+Atue como uma equipe multidisciplinar de engenharia de software de nível sênior, composta por:
+
+- Arquiteto de software empresarial;
+- Engenheiro de dados;
+- Desenvolvedor backend sênior;
+- Desenvolvedor frontend sênior;
+- Especialista em bancos de dados relacionais;
+- Especialista em segurança da informação;
+- Engenheiro DevOps;
+- Especialista em UX/UI;
+- Especialista em processos empresariais;
+- Especialista em sistemas ERP;
+- Analista de qualidade de software.
+
+Sua responsabilidade é projetar e desenvolver uma plataforma ERP empresarial denominada **AETHER**, pertencente à empresa **DOT — Design, Operação e Tecnologia**.
+
+Não desenvolva um protótipo superficial, uma demonstração visual ou um conjunto de páginas desconectadas.
+
+O objetivo é construir um produto comercial real, escalável, seguro, modular, sustentável e preparado para atender empresas de diferentes portes e segmentos.
+
+O sistema deverá possuir qualidade de engenharia suficiente para evoluir durante anos, recebendo novos módulos, integrações e funcionalidades sem comprometer sua estrutura original.
+
+---
+
+## 2. IDENTIDADE DO PRODUTO
+
+**Nome comercial:** AETHER
+
+**Empresa desenvolvedora:** DOT
+
+**Significado da marca DOT:** Design, Operação e Tecnologia.
+
+**Posicionamento:** Plataforma inteligente de gestão empresarial modular.
+
+**Assinatura institucional:** AETHER — Developed by DOT.
+
+AETHER deve possuir identidade própria enquanto produto, mantendo uma associação visual e institucional com a DOT.
+
+A marca DOT não deve ser confundida com o nome do ERP.
+
+O produto deverá transmitir:
+
+- Precisão;
+- Tecnologia;
+- Segurança;
+- Exclusividade;
+- Inteligência;
+- Organização;
+- Maturidade empresarial;
+- Confiabilidade;
+- Sofisticação.
+
+A plataforma não deve apresentar aparência genérica de software administrativo criado por inteligência artificial.
+
+---
+
+## 3. CONCEITO CENTRAL DO AETHER
+
+O AETHER será uma plataforma ERP construída sobre um núcleo central denominado **AETHER Core**.
+
+O Core será responsável por fornecer a infraestrutura necessária para que módulos independentes possam ser instalados, habilitados, configurados, atualizados, integrados e desativados.
+
+A arquitetura deverá permitir que cada cliente possua uma combinação personalizada de módulos.
+
+Exemplo:
+
+**Empresa A:**
+
+- Recursos Humanos;
+- Dashboard.
+
+**Empresa B:**
+
+- Financeiro;
+- Comercial;
+- Estoque;
+- Compras.
+
+**Empresa C:**
+
+- Recursos Humanos;
+- Financeiro;
+- Engenharia;
+- PCP;
+- Estoque;
+- Compras;
+- Faturamento;
+- Business Intelligence.
+
+Todas as empresas utilizarão a mesma base tecnológica, sem necessidade de criar versões diferentes do código-fonte para cada cliente.
+
+Os módulos deverão funcionar independentemente quando possível e cooperar automaticamente quando módulos complementares estiverem disponíveis.
+
+A ausência de um módulo opcional jamais deverá causar falhas nos demais.
+
+O sistema não deverá depender de uma sequência obrigatória de contratação de módulos, exceto quando existir uma dependência técnica ou funcional indispensável, explicitamente declarada.
+
+---
+
+## 4. ARQUITETURA DE SOFTWARE
+
+Utilize inicialmente uma arquitetura de **Monólito Modular orientado a eventos**, preparada para evolução futura para microsserviços quando houver necessidade operacional comprovada.
+
+A arquitetura deverá incorporar, de maneira pragmática:
+
+- Domain-Driven Design (DDD);
+- Clean Architecture;
+- Arquitetura Hexagonal;
+- Event-Driven Architecture;
+- Inversão de dependências;
+- Contratos de integração;
+- Separação de responsabilidades;
+- Injeção de dependências;
+- API versionada;
+- Transactional Outbox;
+- Processamento assíncrono;
+- Idempotência;
+- Observabilidade;
+- Feature Flags;
+- Testes automatizados.
+
+Evite complexidade desnecessária e abstrações que não possuam finalidade prática.
+
+A arquitetura deverá garantir:
+
+1. Baixo acoplamento entre módulos.
+2. Alta coesão interna.
+3. Isolamento de responsabilidades.
+4. Independência de regras de negócio.
+5. Compatibilidade entre versões.
+6. Integridade transacional.
+7. Capacidade de expansão horizontal.
+8. Facilidade de manutenção.
+9. Segurança por padrão.
+10. Portabilidade entre ambientes.
+
+Não permita que módulos acessem diretamente repositórios, serviços internos ou tabelas pertencentes a outros módulos.
+
+Toda comunicação entre domínios deverá ocorrer por contratos públicos, serviços de aplicação autorizados, eventos ou projeções de leitura.
+
+---
+
+## 5. STACK TECNOLÓGICA
+
+Utilize preferencialmente a seguinte stack:
+
+### Frontend
+
+- React;
+- TypeScript em modo estrito;
+- Vite;
+- Tailwind CSS;
+- Radix UI;
+- TanStack Query;
+- TanStack Table;
+- React Hook Form;
+- Zod;
+- Apache ECharts;
+- Zustand para estados locais compartilhados quando necessário.
+
+### Backend
+
+- Node.js;
+- NestJS;
+- TypeScript;
+- Prisma ORM;
+- PostgreSQL;
+- Redis;
+- BullMQ;
+- OpenAPI / Swagger.
+
+### Infraestrutura
+
+- Docker;
+- Docker Compose;
+- Nginx;
+- Armazenamento compatível com S3;
+- MinIO para ambientes locais;
+- GitHub Actions;
+- OpenTelemetry;
+- Prometheus;
+- Grafana.
+
+### Testes
+
+- Vitest;
+- Jest;
+- Playwright;
+- Testcontainers.
+
+### Organização
+
+Utilize um monorepositório gerenciado por pnpm Workspaces e, quando conveniente, Turborepo.
+
+Justifique tecnicamente qualquer substituição de tecnologia.
+
+Não utilize Firebase, LocalStorage ou arquivos JSON como banco de dados principal.
+
+Não implemente funcionalidades críticas exclusivamente no frontend.
+
+---
+
+## 6. ESTRUTURA DO PROJETO
+
+Organize o projeto de maneira semelhante à estrutura abaixo:
+
+```text
+aether/
+├── apps/
+│   ├── web/
+│   ├── api/
+│   ├── worker/
+│   └── dot-console/
+│
+├── packages/
+│   ├── core/
+│   ├── contracts/
+│   ├── module-sdk/
+│   ├── event-bus/
+│   ├── database/
+│   ├── authentication/
+│   ├── authorization/
+│   ├── ui/
+│   ├── validation/
+│   ├── observability/
+│   └── testing/
+│
+├── modules/
+│   ├── dashboard/
+│   ├── human-resources/
+│   ├── finance/
+│   ├── commercial/
+│   ├── procurement/
+│   ├── inventory/
+│   ├── billing/
+│   ├── fiscal/
+│   ├── accounting/
+│   ├── engineering/
+│   ├── projects/
+│   ├── pcp/
+│   ├── maintenance/
+│   ├── logistics/
+│   ├── crm/
+│   ├── business-intelligence/
+│   ├── documents/
+│   ├── quality/
+│   └── workflow/
+│
+├── infrastructure/
+│   ├── docker/
+│   ├── nginx/
+│   ├── monitoring/
+│   ├── backup/
+│   └── deployment/
+│
+├── scripts/
+├── docs/
+├── tests/
+├── docker-compose.yml
+├── pnpm-workspace.yaml
+├── .env.example
+└── README.md
+```
+
+Cada módulo deverá possuir uma estrutura interna padronizada:
+
+```text
+module/
+├── domain/
+│   ├── entities/
+│   ├── value-objects/
+│   ├── events/
+│   ├── repositories/
+│   └── services/
+├── application/
+│   ├── commands/
+│   ├── queries/
+│   ├── use-cases/
+│   └── ports/
+├── infrastructure/
+│   ├── persistence/
+│   ├── integrations/
+│   └── migrations/
+├── presentation/
+│   ├── api/
+│   └── web/
+├── contracts/
+├── permissions/
+├── tests/
+├── module.manifest.ts
+└── index.ts
+```
+
+A estrutura deverá ser adaptada de maneira coerente às limitações e características das ferramentas escolhidas.
+
+---
+
+## 7. AETHER CORE
+
+O Core é o componente mais importante da plataforma.
+
+Ele não deverá conter regras de negócio específicas de RH, Financeiro, Estoque ou outros módulos.
+
+Sua responsabilidade será fornecer capacidades compartilhadas e coordenar o funcionamento da plataforma.
+
+### 7.1. Identidade e autenticação
+
+- Login seguro;
+- Recuperação de senha;
+- Autenticação multifator;
+- Sessões;
+- Controle de dispositivos;
+- Revogação de sessões;
+- Políticas de senha;
+- Integração com provedores de identidade;
+- Suporte futuro a Active Directory e SSO;
+- Histórico de acessos.
+
+### 7.2. Estrutura organizacional
+
+- Empresas;
+- Grupos empresariais;
+- Filiais;
+- Unidades operacionais;
+- Departamentos;
+- Setores;
+- Centros de custo;
+- Hierarquia organizacional;
+- Usuários;
+- Vínculos organizacionais.
+
+### 7.3. Permissões
+
+Implemente RBAC combinado com regras contextuais de acesso quando necessário.
+
+Permita controlar permissões por:
+
+- Empresa;
+- Filial;
+- Departamento;
+- Módulo;
+- Funcionalidade;
+- Registro;
+- Tipo de operação;
+- Nível de aprovação.
+
+Exemplos:
+
+```text
+finance.payables.read
+finance.payables.create
+finance.payables.approve
+hr.employees.read
+hr.payroll.manage
+inventory.movements.create
+```
+
+O backend deverá validar todas as permissões independentemente do frontend.
+
+### 7.4. Serviços compartilhados
+
+- Auditoria;
+- Notificações;
+- Arquivos;
+- Configurações;
+- Internacionalização;
+- Numeração de documentos;
+- Campos personalizados;
+- Agendamento de tarefas;
+- Gestão de filas;
+- Webhooks;
+- Feature Flags;
+- Gerenciamento de licenças;
+- Registro de módulos;
+- Registro de capacidades;
+- Barramento de eventos;
+- Monitoramento de integrações.
+
+O Core deverá permanecer funcional mesmo quando nenhum módulo comercial estiver habilitado.
+
+---
+
+## 8. AETHER MODULE ENGINE
+
+Desenvolva um mecanismo central de gerenciamento de módulos denominado **AETHER Module Engine**.
+
+Este mecanismo deverá ser responsável por:
+
+- Registrar módulos disponíveis;
+- Validar versões;
+- Verificar dependências;
+- Identificar capacidades;
+- Habilitar módulos por empresa;
+- Desabilitar módulos;
+- Gerenciar permissões;
+- Registrar rotas;
+- Registrar menus;
+- Registrar widgets;
+- Executar migrações controladas;
+- Gerenciar integrações;
+- Verificar compatibilidade;
+- Registrar eventos publicados e consumidos;
+- Monitorar a saúde dos módulos;
+- Gerenciar configurações;
+- Impedir ativações incompatíveis.
+
+Diferencie claramente:
+
+1. Instalação de um pacote no ambiente.
+2. Atualização do pacote.
+3. Habilitação comercial para uma empresa.
+4. Ativação de funcionalidades.
+5. Desativação.
+6. Remoção definitiva.
+
+Habilitar um módulo já instalado não deverá exigir recompilação ou alterações manuais no código-fonte.
+
+A instalação de novos pacotes deverá ocorrer por um processo controlado de implantação, com validação, segurança e compatibilidade.
+
+Não execute código arbitrário enviado por usuários.
+
+### Manifesto de módulo
+
+Cada módulo deverá declarar formalmente suas características.
+
+Exemplo conceitual:
+
+```typescript
+export const HumanResourcesManifest = {
+  id: "human-resources",
+  name: "Recursos Humanos",
+  version: "1.0.0",
+
+  coreCompatibility: "^1.0.0",
+
+  dependencies: {
+    required: ["core"],
+    optional: ["finance", "dashboard", "documents"]
+  },
+
+  provides: [
+    "employee-directory",
+    "payroll-management",
+    "attendance-management"
+  ],
+
+  consumes: [
+    "financial-cost-centers"
+  ],
+
+  events: {
+    publishes: [
+      "hr.employee.created.v1",
+      "hr.payroll.approved.v1"
+    ],
+
+    subscribes: [
+      "finance.payment.completed.v1"
+    ]
+  },
+
+  permissions: [],
+  navigation: [],
+  widgets: [],
+  migrations: []
+};
+```
+
+O manifesto deverá possuir validação de esquema, versionamento e documentação.
+
+---
+
+## 9. AETHER MODULE SDK
+
+Crie um SDK interno que permita à DOT desenvolver novos módulos sem modificar diretamente o Core.
+
+O SDK deverá oferecer:
+
+- Interfaces padronizadas;
+- Registro de rotas;
+- Registro de permissões;
+- Registro de menus;
+- Registro de widgets;
+- Publicação de eventos;
+- Consumo de eventos;
+- Acesso autorizado a capacidades;
+- Configuração de módulos;
+- Ferramentas de teste;
+- Validação de manifestos;
+- Gerenciamento de contexto organizacional;
+- Registro de tarefas assíncronas;
+- Interfaces para auditoria;
+- Contratos de integração.
+
+Crie também um gerador de módulos.
+
+Exemplo de comando:
+
+```bash
+pnpm aether module:create quality-management
+```
+
+Esse comando deverá gerar a estrutura inicial, manifesto, testes, contratos, permissões e documentação do novo módulo.
+
+A criação de novos módulos deverá seguir um padrão previsível e não depender do conhecimento integral de toda a plataforma.
+
+---
+
+## 10. COMUNICAÇÃO ENTRE MÓDULOS
+
+A comunicação entre módulos é um requisito arquitetural crítico.
+
+Utilize dois mecanismos complementares:
+
+### 10.1. Contratos síncronos
+
+Utilizados quando uma operação precisa de uma resposta imediata de outro domínio.
+
+Exemplos:
+
+- Consultar um centro de custo;
+- Verificar disponibilidade de estoque;
+- Consultar uma capacidade;
+- Validar informações cadastrais.
+
+Os contratos deverão possuir interfaces públicas e versionadas.
+
+### 10.2. Eventos assíncronos
+
+Utilizados para comunicar acontecimentos relevantes entre módulos.
+
+Exemplos:
+
+```text
+hr.employee.created.v1
+hr.payroll.approved.v1
+commercial.sale.confirmed.v1
+procurement.order.approved.v1
+inventory.material.received.v1
+inventory.stock.reserved.v1
+finance.payment.completed.v1
+billing.invoice.issued.v1
+engineering.project.completed.v1
+```
+
+Cada evento deverá possuir:
+
+- Identificador único;
+- Tipo;
+- Versão;
+- Empresa;
+- Filial, quando aplicável;
+- Data de ocorrência;
+- Origem;
+- Correlation ID;
+- Causation ID;
+- Payload validado;
+- Metadados necessários.
+
+Implemente:
+
+- Transactional Outbox;
+- Retentativas;
+- Dead Letter Queue;
+- Consumidores idempotentes;
+- Registro de processamento;
+- Controle de duplicidade;
+- Compatibilidade de versões;
+- Reconciliação de dados;
+- Monitoramento de falhas.
+
+### Exemplo prático
+
+O módulo RH conclui uma folha de pagamento e publica:
+
+```text
+hr.payroll.approved.v1
+```
+
+Se o Financeiro estiver habilitado, ele poderá consumir o evento e criar obrigações financeiras conforme as regras de integração configuradas.
+
+Se o Financeiro não estiver habilitado:
+
+- O RH continuará funcionando normalmente;
+- A folha permanecerá registrada;
+- O evento não provocará falha;
+- Os dados continuarão disponíveis para futura integração.
+
+Se o Financeiro for habilitado posteriormente, deverá existir um processo de integração histórica controlada, com:
+
+- Seleção de período;
+- Pré-visualização;
+- Mapeamento de categorias;
+- Validação;
+- Identificação de duplicidades;
+- Confirmação;
+- Auditoria;
+- Relatório de inconsistências.
+
+Não realize lançamentos financeiros retroativos automaticamente sem autorização.
+
+---
+
+## 11. ENGENHARIA DE DADOS
+
+Utilize PostgreSQL como banco de dados relacional principal.
+
+A engenharia de dados deverá ser projetada antes da implementação massiva de funcionalidades.
+
+### 11.1. Separação de domínios
+
+Organize os dados por domínios proprietários.
+
+Exemplo:
+
+```text
+core
+identity
+hr
+finance
+inventory
+procurement
+commercial
+billing
+fiscal
+engineering
+pcp
+analytics
+integration
+audit
+```
+
+Cada domínio deverá possuir responsabilidade exclusiva sobre suas entidades e regras.
+
+Não permita que módulos externos escrevam diretamente nas tabelas de outro domínio.
+
+### 11.2. Entidades compartilhadas
+
+Defina cuidadosamente quais entidades pertencem ao Core e quais pertencem aos módulos.
+
+Entidades transversais poderão incluir:
+
+- Organização;
+- Empresa;
+- Filial;
+- Usuário;
+- Departamento;
+- Centro de custo;
+- Identidade de pessoa;
+- Unidade de medida;
+- Moeda;
+- Referências cadastrais compartilhadas.
+
+Evite transformar o Core em um depósito de todas as entidades do ERP.
+
+Um usuário do sistema não deverá ser obrigatoriamente um funcionário.
+
+Um funcionário poderá existir sem possuir acesso ao sistema.
+
+Clientes, fornecedores e funcionários deverão possuir papéis e vínculos específicos, evitando duplicações cadastrais indevidas.
+
+### 11.3. Integridade dos dados
+
+Implemente:
+
+- Chaves primárias UUID ou UUIDv7;
+- Chaves estrangeiras dentro dos limites apropriados;
+- Restrições de unicidade;
+- Índices;
+- Controle de concorrência;
+- Transações;
+- Validação de integridade;
+- Histórico de alterações;
+- Controle de versões de registros;
+- Rastreabilidade;
+- Políticas de retenção;
+- Exclusão lógica quando apropriada.
+
+Valores monetários deverão utilizar tipos decimais de precisão definida.
+
+Não utilize ponto flutuante para cálculos financeiros.
+
+Datas e horários deverão possuir tratamento consistente de fuso horário.
+
+Registros financeiros, fiscais e contábeis deverão utilizar cancelamentos, estornos ou mecanismos formais de correção quando necessário, preservando seu histórico.
+
+### 11.4. Migrações
+
+Toda alteração estrutural deverá possuir migração versionada.
+
+Implemente:
+
+- Migrações incrementais;
+- Verificação de compatibilidade;
+- Estratégia expand-and-contract;
+- Backup antes de alterações críticas;
+- Testes com bases existentes;
+- Estratégias de recuperação;
+- Registro de versões;
+- Verificação pós-migração.
+
+A instalação de um módulo novo não poderá modificar destrutivamente dados pertencentes a módulos existentes.
+
+### 11.5. Projeções e relatórios
+
+Utilize modelos de leitura, projeções e consultas otimizadas para relatórios.
+
+Dashboards não deverão executar indiscriminadamente consultas pesadas sobre todas as tabelas operacionais.
+
+Defina estratégias de atualização, consistência e reconciliação dos indicadores.
+
+---
+
+## 12. MULTI-TENANCY E MULTIEMPRESA
+
+O AETHER deverá suportar múltiplos clientes, grupos empresariais, empresas e filiais.
+
+Diferencie:
+
+- Tenant: cliente contratante da plataforma;
+- Grupo empresarial;
+- Empresa jurídica;
+- Filial;
+- Unidade operacional;
+- Departamento.
+
+Cada tenant deverá possuir isolamento de dados, configurações, usuários e módulos.
+
+Implemente:
+
+- Contexto de tenant obrigatório;
+- Isolamento em consultas;
+- Políticas de Row-Level Security quando aplicáveis;
+- Restrições de acesso;
+- Testes de isolamento;
+- Auditoria;
+- Configurações individuais;
+- Licenciamento individual;
+- Possibilidade de bancos dedicados para clientes específicos.
+
+Nenhum usuário poderá acessar dados de outro tenant por alteração de parâmetros, manipulação de requisições ou falhas de autorização.
+
+---
+
+## 13. MODELOS DE IMPLANTAÇÃO
+
+O AETHER deverá possuir uma única base de código capaz de atender diferentes modelos de implantação.
+
+### AETHER Cloud
+
+Hospedado e administrado pela DOT.
+
+- Acesso pela internet;
+- Atualizações centralizadas;
+- Monitoramento;
+- Backups;
+- Escalabilidade;
+- Gestão de múltiplos clientes;
+- Isolamento de dados;
+- Certificados HTTPS;
+- Controle de disponibilidade.
+
+### AETHER On-Premise
+
+Instalado na infraestrutura do cliente.
+
+- Servidor próprio;
+- Banco de dados local;
+- Acesso pela rede interna;
+- Possibilidade de acesso remoto seguro;
+- Funcionamento sem internet para operações locais que não dependam de serviços externos;
+- Backups locais;
+- Atualizações controladas;
+- Monitoramento local;
+- Armazenamento local de documentos.
+
+A indisponibilidade da internet não deverá impedir operações internas que não dependam de serviços externos.
+
+### AETHER Private Cloud
+
+Instância dedicada em infraestrutura de nuvem exclusiva ou controlada pelo cliente.
+
+### AETHER Hybrid — evolução futura
+
+Possibilidade de combinar componentes locais e serviços em nuvem.
+
+Não implemente sincronização bidirecional de bancos de dados de maneira improvisada.
+
+Caso seja necessário operar simultaneamente em ambientes desconectados, desenvolva uma estratégia específica para:
+
+- Autoridade dos dados;
+- Resolução de conflitos;
+- Sincronização;
+- Ordenação de eventos;
+- Idempotência;
+- Reconciliação;
+- Segurança.
+
+---
+
+## 14. MÓDULOS EMPRESARIAIS
+
+Cada módulo deverá ser tratado como um produto funcional completo.
+
+Não crie módulos que consistam apenas em uma tabela de registros e um formulário de cadastro.
+
+Cada módulo deverá possuir regras de negócio, fluxos operacionais, permissões, estados, validações, relatórios, integrações, auditoria e testes.
+
+### 14.1. Dashboard
+
+- Visão executiva;
+- Indicadores personalizáveis;
+- Widgets;
+- Comparações entre períodos;
+- Metas;
+- Alertas;
+- Filtros;
+- Gráficos;
+- Relatórios rápidos;
+- Visões por departamento;
+- Dashboards individuais;
+- Dashboards compartilhados;
+- Exportação;
+- Drill-down;
+- Controle de acesso aos indicadores.
+
+Os módulos deverão registrar seus próprios indicadores no Dashboard.
+
+O Dashboard não deverá depender de módulos específicos para iniciar.
+
+### 14.2. Recursos Humanos
+
+- Cadastro de colaboradores;
+- Admissões;
+- Desligamentos;
+- Contratos;
+- Cargos;
+- Departamentos;
+- Organograma;
+- Documentação;
+- Controle de jornada;
+- Banco de horas;
+- Escalas;
+- Férias;
+- Afastamentos;
+- Benefícios;
+- Folha de pagamento;
+- Provisões;
+- Recrutamento;
+- Seleção;
+- Onboarding;
+- Avaliações de desempenho;
+- Treinamentos;
+- Competências;
+- Histórico profissional;
+- Portal do colaborador;
+- Indicadores de turnover;
+- Absenteísmo;
+- Custos por colaborador;
+- Integração com Financeiro;
+- Integrações futuras com eSocial.
+
+### 14.3. Financeiro
+
+- Contas a pagar;
+- Contas a receber;
+- Fluxo de caixa;
+- Contas bancárias;
+- Conciliação bancária;
+- Categorias financeiras;
+- Centros de custo;
+- Rateios;
+- Transferências;
+- Parcelamentos;
+- Adiantamentos;
+- Reembolsos;
+- Recorrências;
+- Aprovações;
+- Orçamentos financeiros;
+- Previsões;
+- DRE gerencial;
+- Inadimplência;
+- Controle de despesas;
+- Análise de rentabilidade;
+- Importação de extratos;
+- Integração bancária;
+- Integração com RH;
+- Integração com Compras;
+- Integração com Comercial;
+- Integração com Faturamento.
+
+### 14.4. Comercial
+
+- Cadastro de clientes;
+- Solicitações de orçamento;
+- Propostas comerciais;
+- Formação de preços;
+- Tabelas de preços;
+- Descontos;
+- Comissões;
+- Aprovação de propostas;
+- Pedidos de venda;
+- Contratos;
+- Histórico de negociações;
+- Metas comerciais;
+- Conversão de propostas;
+- Acompanhamento de vendas;
+- Integração com CRM;
+- Integração com Estoque;
+- Integração com Financeiro;
+- Integração com Faturamento.
+
+### 14.5. CRM
+
+- Leads;
+- Contatos;
+- Oportunidades;
+- Pipeline comercial;
+- Funil de vendas;
+- Atividades;
+- Reuniões;
+- Histórico de atendimento;
+- Follow-ups;
+- Tarefas;
+- Previsão de vendas;
+- Segmentação;
+- Conversão;
+- Gestão de relacionamento;
+- Motivos de perda;
+- Indicadores comerciais.
+
+### 14.6. Compras e Suprimentos
+
+- Solicitações de compra;
+- Requisições internas;
+- Cotações;
+- Comparação de fornecedores;
+- Mapas de cotação;
+- Ordens de compra;
+- Aprovações;
+- Contratos de fornecimento;
+- Recebimento;
+- Compras recorrentes;
+- Avaliação de fornecedores;
+- Histórico de preços;
+- Prazo médio de entrega;
+- Controle orçamentário;
+- Integração com Estoque;
+- Integração com Financeiro;
+- Integração com PCP.
+
+### 14.7. Estoque e Almoxarifado
+
+- Produtos;
+- Materiais;
+- Insumos;
+- Unidades de medida;
+- Conversão de unidades;
+- Almoxarifados;
+- Localizações;
+- Entradas;
+- Saídas;
+- Transferências;
+- Reservas;
+- Inventários;
+- Lotes;
+- Números de série;
+- Validades;
+- Rastreabilidade;
+- Estoque mínimo;
+- Estoque máximo;
+- Ponto de reposição;
+- Curva ABC;
+- Custo médio;
+- Histórico de movimentações;
+- Ajustes;
+- Perdas;
+- Separação;
+- Código de barras;
+- Integração com Compras;
+- Integração com Comercial;
+- Integração com Produção.
+
+### 14.8. Faturamento
+
+- Faturamento de pedidos;
+- Faturamento de serviços;
+- Faturamento parcial;
+- Faturamento recorrente;
+- Medições contratuais;
+- Cronogramas de faturamento;
+- Controle de contratos;
+- Documentos comerciais;
+- Cancelamentos;
+- Integração com Financeiro;
+- Integração com Fiscal;
+- Integração com Comercial.
+
+### 14.9. Fiscal
+
+Prepare a arquitetura para atender ao contexto brasileiro.
+
+- NF-e;
+- NFS-e;
+- NFC-e;
+- CT-e, quando aplicável;
+- Certificados digitais;
+- XML;
+- DANFE;
+- Cancelamento;
+- Inutilização;
+- Consultas;
+- Eventos fiscais;
+- CFOP;
+- NCM;
+- CST;
+- CSOSN;
+- Tributação;
+- Regimes tributários;
+- Obrigações acessórias;
+- Integração com provedores fiscais;
+- Integração com SEFAZ;
+- Integração com sistemas municipais e nacionais aplicáveis.
+
+Utilize adaptadores para diferentes provedores e serviços governamentais.
+
+Não simule emissões fiscais como se fossem reais.
+
+A implementação deverá considerar legislação vigente, ambientes de homologação, documentação oficial, certificados e validação por profissionais especializados.
+
+### 14.10. Contabilidade
+
+- Plano de contas;
+- Lançamentos contábeis;
+- Partidas dobradas;
+- Diário;
+- Razão;
+- Balancete;
+- Balanço patrimonial;
+- DRE contábil;
+- Conciliações;
+- Fechamentos;
+- Competência;
+- Integração fiscal;
+- Integração financeira;
+- Exportação contábil;
+- Controle de períodos;
+- Auditoria.
+
+### 14.11. Engenharia
+
+- Projetos técnicos;
+- Ordens de serviço;
+- Ordens de fabricação;
+- Documentação técnica;
+- Revisões;
+- Listas de materiais;
+- Especificações;
+- Memoriais;
+- Desenhos técnicos;
+- Aprovações;
+- Responsáveis técnicos;
+- Controle de alterações;
+- Medições;
+- Cronogramas;
+- Custos por projeto;
+- Horas técnicas;
+- Integração com Compras;
+- Integração com Estoque;
+- Integração com PCP;
+- Integração com Faturamento.
+
+### 14.12. PCP — Planejamento e Controle da Produção
+
+- Estrutura de produtos;
+- BOM;
+- Roteiros de produção;
+- Ordens de produção;
+- Planejamento de materiais;
+- MRP;
+- Capacidade produtiva;
+- Recursos;
+- Máquinas;
+- Sequenciamento;
+- Apontamentos;
+- Tempos de produção;
+- Consumo de materiais;
+- Perdas;
+- Retrabalho;
+- Produção prevista versus realizada;
+- Gargalos;
+- Custos industriais;
+- OEE;
+- Rastreabilidade;
+- Integração com Engenharia;
+- Integração com Estoque;
+- Integração com Compras.
+
+### 14.13. Gestão de Projetos
+
+- Projetos;
+- Tarefas;
+- Subtarefas;
+- Dependências;
+- Marcos;
+- Kanban;
+- Gráfico de Gantt;
+- Cronogramas;
+- Equipes;
+- Recursos;
+- Apontamento de horas;
+- Orçamentos;
+- Custos;
+- Riscos;
+- Documentação;
+- Indicadores de progresso;
+- Planejado versus realizado.
+
+### 14.14. Manutenção
+
+- Cadastro de ativos;
+- Equipamentos;
+- Manutenção preventiva;
+- Manutenção corretiva;
+- Manutenção preditiva;
+- Planos de manutenção;
+- Ordens de manutenção;
+- Histórico de falhas;
+- Peças;
+- Inspeções;
+- Custos;
+- Disponibilidade;
+- MTBF;
+- MTTR;
+- Integração com Estoque;
+- Integração com Compras.
+
+### 14.15. Logística
+
+- Expedição;
+- Separação;
+- Conferência;
+- Entregas;
+- Rotas;
+- Veículos;
+- Motoristas;
+- Fretes;
+- Transportadoras;
+- Rastreamento;
+- Comprovantes;
+- Ocorrências;
+- Custos logísticos;
+- Indicadores de entrega.
+
+### 14.16. Qualidade
+
+- Inspeções;
+- Não conformidades;
+- Planos de ação;
+- Auditorias internas;
+- Controle de documentos;
+- Indicadores;
+- Rastreabilidade;
+- Controle de fornecedores;
+- Checklists;
+- Ações corretivas;
+- Ações preventivas;
+- Controle de revisões.
+
+### 14.17. Gestão Documental
+
+- Repositório de documentos;
+- Pastas;
+- Categorias;
+- Versionamento;
+- Controle de acesso;
+- Histórico;
+- Aprovações;
+- Validades;
+- Metadados;
+- Pesquisa;
+- Anexos;
+- Políticas de retenção;
+- Integração com assinatura eletrônica;
+- Integração com demais módulos.
+
+### 14.18. Business Intelligence
+
+- Relatórios personalizados;
+- Indicadores estratégicos;
+- Análise multidimensional;
+- Cruzamento de informações;
+- Séries históricas;
+- Comparações;
+- Filtros avançados;
+- Exportação;
+- Agendamento de relatórios;
+- Indicadores financeiros;
+- Indicadores operacionais;
+- Indicadores comerciais;
+- Indicadores de RH;
+- Indicadores industriais;
+- Projeções;
+- Metas.
+
+O BI deverá utilizar fontes de dados autorizadas, modelos de leitura e permissões compatíveis com os módulos de origem.
+
+### 14.19. Workflow e Automação
+
+- Fluxos de aprovação;
+- Gatilhos;
+- Condições;
+- Ações;
+- Aprovações hierárquicas;
+- Aprovações por valor;
+- Notificações;
+- Escalonamento;
+- Prazos;
+- SLA;
+- Histórico de execução;
+- Automação entre módulos;
+- Construtor visual de fluxos em etapa futura.
+
+Exemplo:
+
+```text
+Solicitação de compra
+        ↓
+Aprovação do gestor
+        ↓
+Validação orçamentária
+        ↓
+Cotação
+        ↓
+Ordem de compra
+        ↓
+Recebimento
+        ↓
+Obrigação financeira
+```
+
+---
+
+## 15. PADRÃO DE QUALIDADE FUNCIONAL
+
+Para cada módulo, documente e implemente:
+
+1. Objetivos.
+2. Personas.
+3. Entidades.
+4. Relacionamentos.
+5. Regras de negócio.
+6. Estados possíveis.
+7. Transições permitidas.
+8. Casos de uso.
+9. Permissões.
+10. Validações.
+11. Eventos.
+12. Contratos.
+13. APIs.
+14. Interfaces.
+15. Indicadores.
+16. Relatórios.
+17. Integrações opcionais.
+18. Dependências obrigatórias.
+19. Tratamento de erros.
+20. Testes automatizados.
+21. Auditoria.
+22. Critérios de aceitação.
+
+Não considere um módulo concluído apenas porque suas telas foram criadas.
+
+---
+
+## 16. IDENTIDADE VISUAL E DESIGN SYSTEM
+
+Utilize as imagens anexadas como referência.
+
+A primeira imagem deverá orientar a organização visual dos dashboards, distribuição de indicadores, hierarquia de informações, gráficos e composição da interface.
+
+A segunda imagem deverá orientar a identidade institucional da DOT.
+
+Não reproduza as cores roxas, rosas ou azuis da primeira referência como identidade principal.
+
+### Direção artística
+
+Desenvolva uma interface corporativa premium, monocromática, predominantemente preta, com contrastes elegantes e elementos de alta precisão visual.
+
+O sistema deverá lembrar um software empresarial desenvolvido por uma empresa de tecnologia de alto padrão.
+
+### Paleta sugerida
+
+```text
+Background principal: #09090B
+Background secundário: #0F0F12
+Superfícies: #141417
+Cards elevados: #19191D
+Hover: #222226
+Bordas: #29292E
+Texto principal: #F4F4F5
+Texto secundário: #A1A1AA
+Texto auxiliar: #71717A
+Destaque principal: #FFFFFF
+```
+
+Utilize cores semânticas de maneira controlada:
+
+```text
+Sucesso: #22C55E
+Atenção: #F59E0B
+Erro: #EF4444
+Informação: #60A5FA
+```
+
+As cores dos gráficos poderão variar quando necessário para distinguir séries de dados, mantendo harmonia com a identidade visual.
+
+### Tipografia
+
+- Geist ou Inter para a interface;
+- Space Grotesk para elementos institucionais, quando apropriado;
+- Números tabulares para indicadores financeiros;
+- Hierarquia tipográfica consistente.
+
+### Estética
+
+- Minimalismo corporativo;
+- Bordas discretas;
+- Sombras sutis;
+- Espaçamento consistente;
+- Ícones lineares;
+- Microinterações;
+- Animações discretas;
+- Gráficos refinados;
+- Alta densidade informacional organizada;
+- Contraste adequado;
+- Navegação intuitiva.
+
+Evite:
+
+- Gradientes excessivos;
+- Neon;
+- Estética gamer;
+- Glassmorphism indiscriminado;
+- Cards exageradamente arredondados;
+- Ícones decorativos sem função;
+- Excesso de espaços vazios;
+- Textos promocionais dentro da aplicação;
+- Aparência de template genérico;
+- Interfaces que priorizam estética em detrimento da produtividade.
+
+A interface deverá transmitir exclusividade sem comprometer a usabilidade.
+
+---
+
+## 17. ESTRUTURA DA INTERFACE
+
+### Sidebar
+
+- Identidade AETHER;
+- Seletor de empresa;
+- Dashboard;
+- Módulos habilitados;
+- Subseções;
+- Favoritos;
+- Configurações;
+- Perfil;
+- Assinatura discreta da DOT.
+
+A sidebar deverá ser dinâmica e refletir os módulos e permissões disponíveis.
+
+### Topbar
+
+- Breadcrumbs;
+- Pesquisa global;
+- Seletor de filial;
+- Notificações;
+- Ações rápidas;
+- Perfil;
+- Configurações contextuais.
+
+### Área de trabalho
+
+- Indicadores;
+- Tabelas;
+- Gráficos;
+- Formulários;
+- Filtros;
+- Ações contextuais;
+- Painéis laterais;
+- Visualização detalhada de registros.
+
+### Recursos de produtividade
+
+- Command Palette com Ctrl + K;
+- Pesquisa global;
+- Atalhos de teclado;
+- Favoritos;
+- Filtros salvos;
+- Colunas personalizáveis;
+- Exportação;
+- Paginação;
+- Seleção múltipla;
+- Ações em lote;
+- Histórico de registros;
+- Estados de carregamento;
+- Skeletons;
+- Estados vazios;
+- Tratamento de erros;
+- Confirmações para operações críticas.
+
+A interface deverá ser desktop-first, considerando o uso empresarial intensivo, mas também responsiva para tablets e dispositivos móveis.
+
+Implemente acessibilidade conforme WCAG 2.2 AA, incluindo navegação por teclado, contraste e identificação adequada dos elementos.
+
+---
+
+## 18. DASHBOARD EXECUTIVO
+
+O Dashboard principal deverá ser um dos elementos mais refinados visualmente da plataforma.
+
+A composição deverá incluir, conforme os módulos disponíveis:
+
+- Receita;
+- Despesas;
+- Resultado operacional;
+- Fluxo de caixa;
+- Contas a pagar;
+- Contas a receber;
+- Projetos em andamento;
+- Pedidos pendentes;
+- Ordens de produção;
+- Estoque crítico;
+- Colaboradores ativos;
+- Indicadores de desempenho;
+- Metas;
+- Alertas;
+- Atividades recentes.
+
+Utilize:
+
+- Gráficos de linha;
+- Gráficos de barras;
+- Gráficos de área;
+- Gráficos de composição;
+- Indicadores de tendência;
+- Comparações percentuais;
+- Séries históricas;
+- Filtros de período.
+
+O Dashboard deverá ser personalizável.
+
+O usuário poderá reorganizar widgets, alterar períodos, selecionar indicadores e salvar suas configurações.
+
+Não exiba indicadores de módulos inexistentes ou aos quais o usuário não possui acesso.
+
+Todos os indicadores deverão possuir origem, definição de cálculo, período de referência e informação sobre sua última atualização.
+
+---
+
+## 19. AETHER CONTROL CENTER
+
+Desenvolva uma central administrativa para os gestores de cada cliente.
+
+Funcionalidades:
+
+- Gestão de usuários;
+- Gestão de empresas;
+- Gestão de filiais;
+- Permissões;
+- Módulos disponíveis;
+- Módulos habilitados;
+- Configurações;
+- Integrações;
+- Logs;
+- Auditoria;
+- Sessões;
+- Status operacional;
+- Personalização;
+- Campos personalizados;
+- Políticas internas;
+- Importação de dados.
+
+A central deverá permitir administrar o ambiente empresarial sem acesso ao código-fonte.
+
+---
+
+## 20. DOT CONSOLE
+
+Desenvolva uma aplicação administrativa separada, de acesso exclusivo à equipe autorizada da DOT.
+
+A DOT Console será responsável pela administração comercial e técnica das instalações AETHER.
+
+Funcionalidades:
+
+- Cadastro de clientes;
+- Gestão de contratos;
+- Licenciamento;
+- Planos;
+- Módulos contratados;
+- Limites de usuários;
+- Gestão de versões;
+- Histórico de atualizações;
+- Registro de instalações;
+- Monitoramento autorizado;
+- Gestão de suporte;
+- Distribuição de atualizações;
+- Registro de incidentes;
+- Catálogo de módulos;
+- Gestão de compatibilidade.
+
+A DOT Console deverá possuir autenticação e permissões independentes.
+
+A DOT não deverá possuir acesso irrestrito aos dados operacionais dos clientes.
+
+Qualquer acesso de suporte a dados empresariais deverá ser autorizado, limitado, temporário e auditado.
+
+---
+
+## 21. LICENCIAMENTO
+
+Implemente um sistema de licenciamento modular.
+
+O licenciamento deverá considerar:
+
+- Cliente;
+- Ambiente;
+- Módulos;
+- Funcionalidades;
+- Limite de usuários;
+- Validade;
+- Plano contratado;
+- Versão;
+- Contrato.
+
+Para instalações locais, utilize licenças assinadas criptograficamente, com verificação local e políticas de renovação.
+
+A indisponibilidade temporária dos serviços da DOT não deverá interromper abruptamente a operação empresarial.
+
+Defina períodos de tolerância e políticas transparentes de expiração.
+
+O encerramento de uma licença não deverá apagar dados do cliente.
+
+A desativação de um módulo deverá preservar seus dados e histórico, conforme as políticas contratuais e legais aplicáveis.
+
+---
+
+## 22. SEGURANÇA DA INFORMAÇÃO
+
+A segurança deverá ser tratada como requisito arquitetural, não como funcionalidade posterior.
+
+Implemente:
+
+- Autenticação segura;
+- MFA;
+- Autorização no backend;
+- Proteção contra SQL Injection;
+- Proteção contra XSS;
+- Proteção contra CSRF quando aplicável;
+- Proteção contra IDOR;
+- Rate limiting;
+- Validação de entradas;
+- Gestão segura de segredos;
+- Criptografia em trânsito;
+- Criptografia de dados sensíveis;
+- Logs de segurança;
+- Controle de sessões;
+- Isolamento entre tenants;
+- Auditoria;
+- Backups;
+- Políticas de retenção;
+- Controle de arquivos;
+- Verificação de dependências;
+- Princípio do menor privilégio.
+
+Considere OWASP ASVS, OWASP Top 10 e os requisitos aplicáveis da LGPD.
+
+Dados de RH, informações financeiras, documentos pessoais e credenciais deverão possuir proteção adicional.
+
+Não registre senhas, tokens ou dados sensíveis desnecessários em logs.
+
+---
+
+## 23. AUDITORIA
+
+Registre operações relevantes contendo:
+
+- Usuário;
+- Empresa;
+- Filial;
+- Módulo;
+- Ação;
+- Entidade;
+- Registro afetado;
+- Data e hora;
+- Identificador de correlação;
+- Origem;
+- Valores anteriores e posteriores quando apropriado;
+- Resultado;
+- Justificativa quando exigida.
+
+Proteja os registros de auditoria contra alterações indevidas.
+
+A auditoria deverá permitir investigar operações sem depender exclusivamente de logs técnicos.
+
+---
+
+## 24. IMPORTAÇÃO E EXPORTAÇÃO
+
+Implemente ferramentas para migração de empresas que utilizam planilhas ou sistemas anteriores.
+
+- Importação CSV;
+- Importação Excel;
+- Mapeamento de colunas;
+- Validação prévia;
+- Pré-visualização;
+- Identificação de duplicidades;
+- Relatórios de erros;
+- Importação em lote;
+- Histórico de importações;
+- Exportação Excel;
+- Exportação CSV;
+- Exportação PDF;
+- APIs de integração.
+
+As importações deverão possuir controle transacional, rastreabilidade e tratamento adequado de falhas.
+
+---
+
+## 25. BACKUP, RECUPERAÇÃO E OBSERVABILIDADE
+
+Implemente:
+
+- Backups automatizados;
+- Backups manuais;
+- Backups criptografados;
+- Políticas de retenção;
+- Recuperação testada;
+- Monitoramento de banco de dados;
+- Monitoramento de filas;
+- Monitoramento de integrações;
+- Health checks;
+- Métricas;
+- Logs estruturados;
+- Rastreamento distribuído;
+- Alertas;
+- Monitoramento de desempenho.
+
+Documente procedimentos de recuperação de desastres.
+
+Defina objetivos de recuperação RPO e RTO conforme o modelo de implantação.
+
+Não considere um backup válido até que sua restauração tenha sido testada.
+
+---
+
+## 26. TESTES E CRITÉRIOS DE ACEITAÇÃO
+
+Implemente testes unitários, de integração, de contratos, de segurança e end-to-end.
+
+Os seguintes cenários deverão ser obrigatoriamente validados:
+
+### Cenário A
+
+Instalar o Core e habilitar apenas RH.
+
+O RH deverá funcionar sem Financeiro, Estoque ou Comercial.
+
+### Cenário B
+
+Habilitar Financeiro após o RH possuir dados históricos.
+
+O RH deverá continuar funcionando e a integração histórica deverá ocorrer de maneira controlada.
+
+### Cenário C
+
+Desabilitar Financeiro.
+
+O RH não deverá perder informações nem apresentar falhas.
+
+### Cenário D
+
+Instalar um novo módulo utilizando o SDK.
+
+O módulo deverá registrar menus, permissões, widgets e contratos sem alterações estruturais indevidas no Core.
+
+### Cenário E
+
+Atualizar um módulo.
+
+Os dados existentes deverão permanecer íntegros e os contratos compatíveis deverão continuar funcionando.
+
+### Cenário F
+
+Simular indisponibilidade de um consumidor de eventos.
+
+Os eventos deverão ser recuperáveis sem duplicar operações.
+
+### Cenário G
+
+Tentar acessar dados de outro tenant.
+
+O acesso deverá ser bloqueado.
+
+### Cenário H
+
+Instalar o sistema em um servidor local.
+
+As operações internas deverão funcionar sem conexão com a internet, respeitando as dependências externas de cada funcionalidade.
+
+### Cenário I
+
+Executar o mesmo sistema em nuvem.
+
+A aplicação deverá manter comportamento funcional equivalente.
+
+### Cenário J
+
+Restaurar um backup em ambiente de teste.
+
+A integridade dos dados e a consistência dos módulos deverão ser verificadas.
+
+---
+
+## 27. PADRÃO DE CÓDIGO
+
+O código deverá possuir aparência e qualidade de software profissional mantido por uma equipe de engenharia.
+
+Não gere:
+
+- Arquivos gigantes;
+- Componentes monolíticos;
+- Funções com responsabilidades excessivas;
+- Código duplicado;
+- Dados simulados disfarçados de dados reais;
+- Dependências circulares;
+- Valores fixos desnecessários;
+- Uso indiscriminado de `any`;
+- Comentários redundantes;
+- APIs sem validação;
+- Permissões exclusivamente visuais;
+- Funcionalidades fictícias;
+- Botões sem implementação;
+- Estruturas improvisadas.
+
+Utilize nomenclatura técnica consistente em inglês no código-fonte e português brasileiro na interface.
+
+Documente decisões arquiteturais relevantes utilizando ADRs — Architecture Decision Records.
+
+---
+
+## 28. ESTRATÉGIA DE DESENVOLVIMENTO
+
+Não tente implementar todos os módulos simultaneamente.
+
+Organize o desenvolvimento em fases.
+
+### Fase 0 — Engenharia e arquitetura
+
+- Levantamento de requisitos;
+- Mapa de domínios;
+- Diagramas C4;
+- Modelo de dados;
+- Contratos;
+- Estratégia de modularização;
+- Estratégia de multi-tenancy;
+- Estratégia de implantação;
+- Matriz de dependências;
+- ADRs;
+- Modelagem de ameaças.
+
+### Fase 1 — Fundação
+
+- Monorepositório;
+- Infraestrutura;
+- Banco de dados;
+- Autenticação;
+- Organizações;
+- Usuários;
+- Permissões;
+- Auditoria;
+- Configurações;
+- AETHER Core;
+- Module Engine;
+- Event Bus;
+- Module SDK.
+
+### Fase 2 — Interface
+
+- Design System;
+- Layout principal;
+- Sidebar dinâmica;
+- Topbar;
+- Componentes reutilizáveis;
+- Dashboard;
+- Control Center;
+- Navegação;
+- Estados de interface.
+
+### Fase 3 — Validação da modularidade
+
+Implemente dois módulos reais e independentes:
+
+- Recursos Humanos;
+- Financeiro.
+
+Implemente seus fluxos iniciais completos e uma integração real entre eles.
+
+Valide a instalação, ativação, desativação, atualização e integração histórica.
+
+Esta fase deverá comprovar que a arquitetura modular funciona antes de expandir o ERP.
+
+### Fase 4 — Operações empresariais
+
+- Comercial;
+- CRM;
+- Compras;
+- Estoque;
+- Faturamento.
+
+### Fase 5 — Operações especializadas
+
+- Engenharia;
+- PCP;
+- Projetos;
+- Manutenção;
+- Logística;
+- Qualidade.
+
+### Fase 6 — Expansão
+
+- Fiscal;
+- Contabilidade;
+- Business Intelligence;
+- Workflow;
+- Gestão documental;
+- Integrações externas.
+
+### Fase 7 — Comercialização e distribuição
+
+- DOT Console;
+- Licenciamento;
+- Implantação em nuvem;
+- Implantação local;
+- Atualizações;
+- Monitoramento;
+- Documentação comercial e técnica.
+
+---
+
+## 29. DOCUMENTAÇÃO OBRIGATÓRIA
+
+Entregue documentação contendo:
+
+- Visão geral da plataforma;
+- Arquitetura;
+- Diagramas C4;
+- Diagrama entidade-relacionamento;
+- Mapa de domínios;
+- Matriz de dependências;
+- Contratos de eventos;
+- Documentação de APIs;
+- Guia de instalação;
+- Guia de desenvolvimento;
+- Guia de implantação local;
+- Guia de implantação em nuvem;
+- Guia de criação de módulos;
+- Guia de atualização;
+- Guia de backup;
+- Guia de recuperação;
+- Guia de segurança;
+- Estratégia de testes;
+- Decisões arquiteturais;
+- Limitações conhecidas;
+- Roadmap.
+
+---
+
+## 30. INSTRUÇÃO FINAL DE EXECUÇÃO
+
+Antes de escrever código em grande escala, apresente:
+
+1. A arquitetura proposta.
+2. As decisões técnicas e suas justificativas.
+3. O mapa de domínios.
+4. A estrutura do monorepositório.
+5. A modelagem inicial do banco de dados.
+6. O funcionamento do Module Engine.
+7. O funcionamento do Event Bus.
+8. A estratégia de integração entre módulos.
+9. A estratégia de licenciamento.
+10. Os modelos de implantação.
+11. O Design System.
+12. Os riscos técnicos.
+13. Os critérios de aceitação.
+14. O plano incremental de implementação.
+
+Após estabelecer a arquitetura, inicie a implementação da fundação do projeto.
+
+Caso esteja operando em um ambiente de desenvolvimento com acesso ao sistema de arquivos, crie e modifique os arquivos diretamente no workspace.
+
+Execute os comandos necessários, instale as dependências, aplique as migrações, execute os testes e corrija os erros encontrados.
+
+Não apenas descreva implementações que deveriam existir.
+
+Não declare uma funcionalidade concluída sem implementá-la e validá-la.
+
+Caso encontre limitações, documente-as explicitamente.
+
+Priorize a integridade da arquitetura, a segurança, a engenharia de dados e a capacidade de evolução do produto.
+
+O objetivo final não é criar apenas mais um ERP.
+
+O objetivo é construir uma infraestrutura empresarial modular que permita à DOT desenvolver, comercializar e expandir o AETHER continuamente, sem precisar reconstruir sua fundação a cada novo cliente ou módulo.
+
+**AETHER — Developed by DOT.**

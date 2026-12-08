@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+.env
+.env.local
+.aether-data/
+*.log
+.DS_Store
+Thumbs.db

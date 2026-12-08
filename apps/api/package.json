@@ -1,0 +1,39 @@
+{
+  "name": "@aether/api",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsc -p tsconfig.json && node ./dist/main.js",
+    "start": "node ./dist/main.js",
+    "db:seed": "tsc -p tsconfig.json && node ./dist/cli-seed.js",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@aether/authentication": "workspace:*",
+    "@aether/authorization": "workspace:*",
+    "@aether/contracts": "workspace:*",
+    "@aether/core": "workspace:*",
+    "@aether/database": "workspace:*",
+    "@aether/module-dashboard": "workspace:*",
+    "@aether/module-finance": "workspace:*",
+    "@aether/module-human-resources": "workspace:*",
+    "@aether/observability": "workspace:*",
+    "@aether/validation": "workspace:*",
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "@nestjs/swagger": "^11.2.0",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.2",
+    "typescript": "^5.8.3"
+  }
+}

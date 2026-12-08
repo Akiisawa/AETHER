@@ -1,0 +1,19 @@
+groups:
+  - name: aether-platform-alerts
+    rules:
+      - alert: AetherDeadLetterQueueGrowing
+        expr: increase(aether_outbox_dlq_total[15m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Eventos AETHER foram movidos para Dead Letter Queue"
+          description: "Investigue os consumidores no AETHER Control Center ou logs do worker."
+
+      - alert: AetherApiHighErrorRate
+        expr: sum(rate(aether_http_requests_total{status=~"5.."}[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Taxa elevada de erros HTTP 5xx na API AETHER"

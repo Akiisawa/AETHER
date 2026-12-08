@@ -1,0 +1,15 @@
+export const HumanResourcesPermissions = [
+  { code: 'hr.employees.read', description: 'Visualizar cadastro e histórico de colaboradores' },
+  { code: 'hr.employees.create', description: 'Admitir novos colaboradores e contratos' },
+  { code: 'hr.employees.update', description: 'Atualizar cargos, salários e dados cadastrais de colaboradores' },
+  { code: 'hr.employees.terminate', description: 'Efetuar desligamento de colaboradores' },
+  { code: 'hr.leaves.read', description: 'Visualizar solicitações de férias e afastamentos' },
+  { code: 'hr.leaves.create', description: 'Registrar solicitações de férias e afastamentos' },
+  { code: 'hr.leaves.approve', description: 'Aprovar ou recusar férias e afastamentos' },
+  { code: 'hr.attendance.read', description: 'Consultar controle de jornada e banco de horas' },
+  { code: 'hr.attendance.create', description: 'Registrar apontamentos de jornada e horas extras' },
+  { code: 'hr.payroll.read', description: 'Consultar folhas de pagamento e holerites' },
+  { code: 'hr.payroll.manage', description: 'Criar, calcular e cancelar folhas de pagamento' },
+  { code: 'hr.payroll.approve', description: 'Aprovar folha de pagamento e publicar evento de integração' },
+  { code: 'hr.analytics.read', description: 'Visualizar indicadores de turnover, absenteísmo e custos de RH' },
+] as const;

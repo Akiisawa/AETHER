@@ -1,0 +1,32 @@
+{
+  "name": "@aether/database",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:generate": "prisma generate --schema=./prisma/schema.prisma",
+    "db:migrate": "node ./dist/cli-migrate.js",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@aether/authentication": "workspace:*",
+    "@aether/observability": "workspace:*",
+    "@aether/validation": "workspace:*",
+    "@electric-sql/pglite": "^0.2.17",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.2",
+    "prisma": "^6.8.2",
+    "typescript": "^5.8.3"
+  }
+}

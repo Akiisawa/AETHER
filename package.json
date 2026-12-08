@@ -1,0 +1,37 @@
+{
+  "name": "aether-erp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AETHER — Enterprise Resource Planning (Developed by DOT — Design, Operação e Tecnologia)",
+  "packageManager": "pnpm@10.12.4",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel",
+    "typecheck": "turbo run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:acceptance": "vitest run tests/acceptance/scenarios-a-j.spec.ts",
+    "db:generate": "pnpm --filter @aether/database db:generate",
+    "db:migrate": "pnpm --filter @aether/database db:migrate",
+    "db:seed": "pnpm --filter @aether/api db:seed",
+    "aether": "node scripts/aether-cli.mjs",
+    "clean": "turbo run clean"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "prisma",
+      "@prisma/engines"
+    ]
+  }
+}

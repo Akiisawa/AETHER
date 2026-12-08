@@ -1,0 +1,139 @@
+name: aether-cloud
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aether
+      POSTGRES_USER: aether
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aether_change_me}
+    ports:
+      - "5432:5432"
+    volumes:
+      - aether_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aether -d aether"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - aether_redis:/data
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - aether_minio:/data
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      AETHER_DEPLOYMENT_MODE: CLOUD
+      AETHER_DB_DRIVER: postgres
+      DATABASE_URL: postgresql://aether:${POSTGRES_PASSWORD:-aether_change_me}@postgres:5432/aether
+      REDIS_URL: redis://redis:6379
+      API_PORT: 3000
+      AETHER_JWT_SECRET: ${AETHER_JWT_SECRET:-change-in-production-min-32-bytes-secret}
+      AETHER_DOT_JWT_SECRET: ${AETHER_DOT_JWT_SECRET:-change-dot-secret-min-32-bytes-secret}
+      AETHER_ENCRYPTION_KEY: ${AETHER_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+    ports:
+      - "3000:3000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      AETHER_DEPLOYMENT_MODE: CLOUD
+      AETHER_DB_DRIVER: postgres
+      DATABASE_URL: postgresql://aether:${POSTGRES_PASSWORD:-aether_change_me}@postgres:5432/aether
+      REDIS_URL: redis://redis:6379
+      WORKER_HEALTH_PORT: 3001
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+      args:
+        APP_NAME: web
+    restart: unless-stopped
+
+  dot-console:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+      args:
+        APP_NAME: dot-console
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+      - dot-console
+    ports:
+      - "80:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    restart: unless-stopped
+    ports:
+      - "3002:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-aether-grafana}
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.123.0
+    restart: unless-stopped
+    volumes:
+      - ./infrastructure/monitoring/otel-collector.yml:/etc/otelcol/config.yaml:ro
+
+volumes:
+  aether_pgdata:
+  aether_redis:
+  aether_minio:

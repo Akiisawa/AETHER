@@ -1,0 +1,68 @@
+name: aether-onpremise
+
+# =============================================================================
+# AETHER On-Premise — Self-Contained Local Deployment (Offline-Capable)
+# Operates 100% locally with Ed25519 offline license verification.
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: aether_local
+      POSTGRES_USER: aether
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aether_local_secret}
+    volumes:
+      - onprem_pgdata:/var/lib/postgresql/data
+      - ./infrastructure/backup:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aether -d aether_local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      AETHER_DEPLOYMENT_MODE: ON_PREMISE
+      AETHER_DB_DRIVER: postgres
+      AETHER_EVENT_TRANSPORT: in-process
+      DATABASE_URL: postgresql://aether:${POSTGRES_PASSWORD:-aether_local_secret}@postgres:5432/aether_local
+      AETHER_OFFLINE_LICENSE_PATH: /etc/aether/license.json
+      AETHER_STORAGE_DRIVER: local
+      AETHER_STORAGE_LOCAL_DIR: /var/lib/aether/storage
+      API_PORT: 3000
+    volumes:
+      - onprem_storage:/var/lib/aether/storage
+      - ./infrastructure/deployment/onpremise-license:/etc/aether:ro
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+      args:
+        APP_NAME: web
+    restart: always
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: always
+    depends_on:
+      - api
+      - web
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+
+volumes:
+  onprem_pgdata:
+  onprem_storage:

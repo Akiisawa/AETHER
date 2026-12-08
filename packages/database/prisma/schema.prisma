@@ -1,0 +1,295 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["core", "identity", "audit", "integration", "licensing", "hr", "finance"]
+}
+
+model Tenant {
+  id              String    @id @db.Uuid
+  slug            String    @unique @db.VarChar(80)
+  legalName       String    @map("legal_name") @db.VarChar(200)
+  tradeName       String    @map("trade_name") @db.VarChar(200)
+  documentNumber  String    @unique @map("document_number") @db.VarChar(32)
+  status          String    @default("ACTIVE") @db.VarChar(24)
+  deploymentMode  String    @default("CLOUD") @map("deployment_mode") @db.VarChar(24)
+  defaultTimezone String    @default("America/Sao_Paulo") @map("default_timezone") @db.VarChar(64)
+  defaultCurrency String    @default("BRL") @map("default_currency") @db.Char(3)
+  defaultLocale   String    @default("pt-BR") @map("default_locale") @db.VarChar(16)
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz()
+
+  companies Company[]
+  users     User[]
+
+  @@map("tenants")
+  @@schema("core")
+}
+
+model Company {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  businessGroupId String?   @map("business_group_id") @db.Uuid
+  code            String    @db.VarChar(40)
+  legalName       String    @map("legal_name") @db.VarChar(200)
+  tradeName       String    @map("trade_name") @db.VarChar(200)
+  taxId           String    @map("tax_id") @db.VarChar(32)
+  currency        String    @default("BRL") @db.Char(3)
+  timezone        String    @default("America/Sao_Paulo") @db.VarChar(64)
+  isActive        Boolean   @default(true) @map("is_active")
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz()
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, taxId])
+  @@map("companies")
+  @@schema("core")
+}
+
+model Person {
+  id             String    @id @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  personType     String    @default("INDIVIDUAL") @map("person_type") @db.VarChar(16)
+  fullName       String    @map("full_name") @db.VarChar(200)
+  documentNumber String    @map("document_number") @db.VarChar(32)
+  email          String?   @db.VarChar(200)
+  phone          String?   @db.VarChar(40)
+  birthDate      DateTime? @map("birth_date") @db.Date
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz()
+
+  @@unique([tenantId, documentNumber])
+  @@map("people")
+  @@schema("core")
+}
+
+model TenantModule {
+  id               String    @id @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  moduleId         String    @map("module_id") @db.VarChar(80)
+  installedVersion String    @map("installed_version") @db.VarChar(32)
+  status           String    @default("DISABLED") @db.VarChar(24)
+  configJson       Json      @default("{}") @map("config_json")
+  enabledAt        DateTime? @map("enabled_at") @db.Timestamptz()
+  disabledAt       DateTime? @map("disabled_at") @db.Timestamptz()
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@unique([tenantId, moduleId])
+  @@map("tenant_modules")
+  @@schema("core")
+}
+
+model User {
+  id                  String    @id @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  personId            String?   @map("person_id") @db.Uuid
+  email               String    @db.VarChar(200)
+  fullName            String    @map("full_name") @db.VarChar(200)
+  passwordHash        String    @map("password_hash")
+  status              String    @default("ACTIVE") @db.VarChar(24)
+  mfaEnabled          Boolean   @default(false) @map("mfa_enabled")
+  mfaSecretEncrypted  String?   @map("mfa_secret_encrypted")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz()
+  version             Int       @default(1)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz()
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, email])
+  @@map("users")
+  @@schema("identity")
+}
+
+model AuditLog {
+  id            String   @id @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  companyId     String?  @map("company_id") @db.Uuid
+  branchId      String?  @map("branch_id") @db.Uuid
+  actorUserId   String?  @map("actor_user_id") @db.Uuid
+  actorEmail    String?  @map("actor_email") @db.VarChar(200)
+  moduleId      String   @map("module_id") @db.VarChar(80)
+  action        String   @db.VarChar(120)
+  entityType    String   @map("entity_type") @db.VarChar(120)
+  entityId      String?  @map("entity_id") @db.VarChar(120)
+  correlationId String   @map("correlation_id") @db.VarChar(120)
+  source        String   @default("api") @db.VarChar(64)
+  beforeState   Json?    @map("before_state")
+  afterState    Json?    @map("after_state")
+  result        String   @db.VarChar(24)
+  justification String?
+  ipAddress     String?  @map("ip_address") @db.VarChar(64)
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz()
+
+  @@map("audit_logs")
+  @@schema("audit")
+}
+
+model OutboxEvent {
+  id            String    @id @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  companyId     String?   @map("company_id") @db.Uuid
+  branchId      String?   @map("branch_id") @db.Uuid
+  eventType     String    @map("event_type") @db.VarChar(120)
+  eventVersion  Int       @default(1) @map("event_version")
+  sourceModule  String    @map("source_module") @db.VarChar(80)
+  correlationId String    @map("correlation_id") @db.VarChar(120)
+  causationId   String?   @map("causation_id") @db.VarChar(120)
+  payload       Json
+  metadata      Json      @default("{}")
+  status        String    @default("PENDING") @db.VarChar(24)
+  attempts      Int       @default(0)
+  maxAttempts   Int       @default(5) @map("max_attempts")
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz()
+  lastError     String?   @map("last_error")
+  occurredAt    DateTime  @default(now()) @map("occurred_at") @db.Timestamptz()
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz()
+
+  @@map("outbox_events")
+  @@schema("integration")
+}
+
+model Employee {
+  id                String    @id @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  branchId          String?   @map("branch_id") @db.Uuid
+  departmentId      String?   @map("department_id") @db.Uuid
+  costCenterId      String?   @map("cost_center_id") @db.Uuid
+  positionId        String?   @map("position_id") @db.Uuid
+  personId          String    @map("person_id") @db.Uuid
+  userId            String?   @map("user_id") @db.Uuid
+  employeeCode      String    @map("employee_code") @db.VarChar(40)
+  workEmail         String?   @map("work_email") @db.VarChar(200)
+  hireDate          DateTime  @map("hire_date") @db.Date
+  terminationDate   DateTime? @map("termination_date") @db.Date
+  contractType      String    @default("CLT") @map("contract_type") @db.VarChar(24)
+  baseSalary        Decimal   @map("base_salary") @db.Decimal(19, 4)
+  currency          String    @default("BRL") @db.Char(3)
+  weeklyHours       Int       @default(44) @map("weekly_hours")
+  status            String    @default("ACTIVE") @db.VarChar(24)
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@unique([tenantId, companyId, employeeCode])
+  @@map("employees")
+  @@schema("hr")
+}
+
+model PayrollRun {
+  id                   String    @id @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  companyId            String    @map("company_id") @db.Uuid
+  referenceMonth       String    @map("reference_month") @db.Char(7)
+  dueDate              DateTime  @map("due_date") @db.Date
+  currency             String    @default("BRL") @db.Char(3)
+  status               String    @default("DRAFT") @db.VarChar(24)
+  employeeCount        Int       @default(0) @map("employee_count")
+  totalGross           Decimal   @default(0) @map("total_gross") @db.Decimal(19, 4)
+  totalDeductions      Decimal   @default(0) @map("total_deductions") @db.Decimal(19, 4)
+  totalNet             Decimal   @default(0) @map("total_net") @db.Decimal(19, 4)
+  totalEmployerCharges Decimal   @default(0) @map("total_employer_charges") @db.Decimal(19, 4)
+  approvedBy           String?   @map("approved_by") @db.Uuid
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz()
+  settledAt            DateTime? @map("settled_at") @db.Timestamptz()
+  financePayableId     String?   @map("finance_payable_id") @db.Uuid
+  version              Int       @default(1)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("payroll_runs")
+  @@schema("hr")
+}
+
+model Payable {
+  id                String    @id @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  branchId          String?   @map("branch_id") @db.Uuid
+  documentNumber    String    @map("document_number") @db.VarChar(64)
+  description       String    @db.VarChar(240)
+  counterpartyName  String    @map("counterparty_name") @db.VarChar(200)
+  categoryId        String    @map("category_id") @db.Uuid
+  bankAccountId     String?   @map("bank_account_id") @db.Uuid
+  amount            Decimal   @db.Decimal(19, 4)
+  currency          String    @default("BRL") @db.Char(3)
+  issueDate         DateTime  @map("issue_date") @db.Date
+  dueDate           DateTime  @map("due_date") @db.Date
+  paidAt            DateTime? @map("paid_at") @db.Timestamptz()
+  status            String    @default("OPEN") @db.VarChar(24)
+  sourceModule      String?   @map("source_module") @db.VarChar(80)
+  externalReference String?   @map("external_reference") @db.VarChar(160)
+  approvedBy        String?   @map("approved_by") @db.Uuid
+  approvedAt        DateTime? @map("approved_at") @db.Timestamptz()
+  reversalReason    String?   @map("reversal_reason")
+  reversedAt        DateTime? @map("reversed_at") @db.Timestamptz()
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@unique([tenantId, companyId, documentNumber])
+  @@map("payables")
+  @@schema("finance")
+}
+
+model Receivable {
+  id                String    @id @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  branchId          String?   @map("branch_id") @db.Uuid
+  documentNumber    String    @map("document_number") @db.VarChar(64)
+  description       String    @db.VarChar(240)
+  customerName      String    @map("customer_name") @db.VarChar(200)
+  categoryId        String    @map("category_id") @db.Uuid
+  bankAccountId     String?   @map("bank_account_id") @db.Uuid
+  amount            Decimal   @db.Decimal(19, 4)
+  receivedAmount    Decimal   @default(0) @map("received_amount") @db.Decimal(19, 4)
+  currency          String    @default("BRL") @db.Char(3)
+  issueDate         DateTime  @map("issue_date") @db.Date
+  dueDate           DateTime  @map("due_date") @db.Date
+  receivedAt        DateTime? @map("received_at") @db.Timestamptz()
+  status            String    @default("OPEN") @db.VarChar(24)
+  sourceModule      String?   @map("source_module") @db.VarChar(80)
+  externalReference String?   @map("external_reference") @db.VarChar(160)
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@unique([tenantId, companyId, documentNumber])
+  @@map("receivables")
+  @@schema("finance")
+}
+
+model License {
+  id                String   @id @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  contractId        String?  @map("contract_id") @db.Uuid
+  environment       String   @db.VarChar(24)
+  planCode          String   @map("plan_code") @db.VarChar(60)
+  modulesJson       Json     @default("[]") @map("modules_json")
+  maxUsers          Int      @map("max_users")
+  validFrom         DateTime @map("valid_from") @db.Timestamptz()
+  validUntil        DateTime @map("valid_until") @db.Timestamptz()
+  gracePeriodDays   Int      @default(15) @map("grace_period_days")
+  signedLicenseJson Json     @map("signed_license_json")
+  status            String   @default("ACTIVE") @db.VarChar(24)
+  issuedAt          DateTime @default(now()) @map("issued_at") @db.Timestamptz()
+
+  @@map("licenses")
+  @@schema("licensing")
+}

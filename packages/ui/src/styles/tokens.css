@@ -1,0 +1,39 @@
+:root {
+  --aether-bg-primary: #09090b;
+  --aether-bg-secondary: #0f0f12;
+  --aether-surface: #141417;
+  --aether-surface-elevated: #19191d;
+  --aether-hover: #222226;
+  --aether-border: #29292e;
+  --aether-text-primary: #f4f4f5;
+  --aether-text-secondary: #a1a1aa;
+  --aether-text-muted: #71717a;
+  --aether-accent: #ffffff;
+  --aether-success: #22c55e;
+  --aether-warning: #f59e0b;
+  --aether-error: #ef4444;
+  --aether-info: #60a5fa;
+}
+
+html,
+body {
+  background-color: var(--aether-bg-primary);
+  color: var(--aether-text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: dark;
+}
+
+.font-institutional {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #29292e #09090b;
+}
