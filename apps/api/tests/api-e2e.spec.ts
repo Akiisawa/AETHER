@@ -195,6 +195,54 @@ describe('@aether/api — Real NestJS HTTP End-to-End Pipeline & Security Guards
       });
       expect(hrStillOk.status).toBe(200);
 
+      // 7b. P0 HTTP security hardening assertions:
+      // Reject header vs query companyId mismatch (403)
+      const scopeMismatchRes = await injectHttp(expressApp, {
+        url: `/api/v1/hr/employees?companyId=00000000-0000-0000-0000-000000000099`,
+        headers: scopedHeaders,
+      });
+      expect(scopeMismatchRes.status).toBe(403);
+
+      // Operational employee directory exposes ZERO CPF/phone/salary
+      const directoryRes = await injectHttp(expressApp, {
+        url: `/api/v1/hr/directory?companyId=${companyId}`,
+        headers: scopedHeaders,
+      });
+      expect(directoryRes.status).toBe(200);
+      const dirRows = directoryRes.json as Array<Record<string, unknown>>;
+      expect(dirRows.length).toBeGreaterThanOrEqual(6);
+      expect(dirRows[0]).not.toHaveProperty('documentNumber');
+      expect(dirRows[0]).not.toHaveProperty('baseSalary');
+      expect(dirRows[0]).not.toHaveProperty('phone');
+
+      // Payroll rule versions endpoint exposes structured reference tables
+      const rulesRes = await injectHttp(expressApp, {
+        url: '/api/v1/hr/payroll-rules',
+        headers: scopedHeaders,
+      });
+      expect(rulesRes.status).toBe(200);
+      expect(
+        (rulesRes.json as { builtinReferenceDrafts: Array<{ versionCode: string }> })
+          .builtinReferenceDrafts.some((r) => r.versionCode === 'BR_CLT_2026_DRAFT'),
+      ).toBe(true);
+
+      // /api/v1/auth/sessions returns ONLY the authenticated holder's own sessions
+      const camilaLogin = await injectHttp(expressApp, {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: { email: 'camila.rh@apexindustrial.com.br', password: 'Aether#2026!' },
+      });
+      expect(camilaLogin.status).toBe(201);
+      const camilaToken = (camilaLogin.json as { accessToken: string }).accessToken;
+      const camilaSessions = await injectHttp(expressApp, {
+        url: '/api/v1/auth/sessions',
+        headers: { Authorization: `Bearer ${camilaToken}` },
+      });
+      expect(camilaSessions.status).toBe(200);
+      const sessionEmails = (camilaSessions.json as Array<{ email: string }>).map((s) => s.email);
+      expect(sessionEmails.length).toBeGreaterThanOrEqual(1);
+      expect(sessionEmails.every((e) => e === 'camila.rh@apexindustrial.com.br')).toBe(true);
+
       // 8. Independent DOT Console authentication & tenant isolation
       const dotLoginRes = await injectHttp(expressApp, {
         method: 'POST',

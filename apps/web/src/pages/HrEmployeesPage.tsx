@@ -26,7 +26,7 @@ interface EmployeeRow {
   workEmail: string | null;
   hireDate: string;
   contractType: string;
-  baseSalary: string;
+  baseSalary: string | null;
   status: 'ACTIVE' | 'ON_LEAVE' | 'TERMINATED';
   departmentName: string | null;
   costCenterCode: string | null;
@@ -171,9 +171,12 @@ export function HrEmployeesPage({ me }: { me: AuthMeResponse }) {
       {
         accessorKey: 'baseSalary',
         header: 'Salário Base',
-        cell: ({ row }) => (
-          <span className="tabular-nums font-medium">{formatCurrencyBrl(row.original.baseSalary)}</span>
-        ),
+        cell: ({ row }) =>
+          row.original.baseSalary !== null ? (
+            <span className="tabular-nums font-medium">{formatCurrencyBrl(row.original.baseSalary)}</span>
+          ) : (
+            <Badge variant="neutral">Restrito</Badge>
+          ),
       },
       {
         accessorKey: 'hireDate',
@@ -214,9 +217,9 @@ export function HrEmployeesPage({ me }: { me: AuthMeResponse }) {
 
   const employees = employeesQuery.data ?? [];
   const activeCount = employees.filter((e) => e.status === 'ACTIVE').length;
-  const totalPayrollBase = employees
-    .filter((e) => e.status !== 'TERMINATED')
-    .reduce((acc, e) => acc + Number(e.baseSalary), 0);
+  const activeEmployees = employees.filter((e) => e.status !== 'TERMINATED');
+  const salaryRestricted = activeEmployees.some((e) => e.baseSalary === null);
+  const totalPayrollBase = activeEmployees.reduce((acc, e) => acc + Number(e.baseSalary ?? 0), 0);
 
   return (
     <div className="space-y-6">
@@ -244,7 +247,7 @@ export function HrEmployeesPage({ me }: { me: AuthMeResponse }) {
         <Card className="p-4">
           <div className="text-xs text-[#A1A1AA]">Massa Salarial Base Mensal</div>
           <div className="mt-2 tabular-nums text-2xl font-semibold text-[#FFFFFF]">
-            {formatCurrencyBrl(totalPayrollBase)}
+            {salaryRestricted ? 'Acesso restrito' : formatCurrencyBrl(totalPayrollBase)}
           </div>
         </Card>
         <Card className="p-4">

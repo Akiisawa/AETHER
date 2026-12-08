@@ -1,4 +1,10 @@
-import { assertPermission } from '@aether/authorization';
+import { createHash } from 'node:crypto';
+import {
+  assertContextualPermission,
+  getAuthorizedBranchIds,
+  getAuthorizedCompanyIds,
+  hasContextualPermission,
+} from '@aether/authorization';
 import {
   CAPABILITIES,
   EVENT_TYPES,
@@ -7,8 +13,11 @@ import {
   type DomainEventEnvelope,
   type FinancePayableApprovedV1,
   type FinancePaymentCompletedV1,
+  type FinancePaymentReversedV1,
   type HrHistoricalExportContract,
   type HrPayrollApprovedV1,
+  type ModuleSearchProviderContract,
+  type SearchResultItem,
 } from '@aether/contracts';
 import type { AetherDatabase, SqlClient } from '@aether/database';
 import type { OutboxEventBus } from '@aether/event-bus';
@@ -34,6 +43,12 @@ function toIsoDate(val: unknown): string {
   return String(val).slice(0, 10);
 }
 
+function hashIdempotencyRequest(producer: string, payload: unknown): string {
+  return createHash('sha256')
+    .update(`${producer}:${JSON.stringify(payload)}`)
+    .digest('hex');
+}
+
 const APPROVAL_THRESHOLD = Money.fromDecimal('10000.0000', 'BRL');
 
 export interface HistoricalIntegrationPreviewItem {
@@ -48,7 +63,9 @@ export interface HistoricalIntegrationPreviewItem {
   reason?: string;
 }
 
-export class FinanceService implements DashboardWidgetProviderContract {
+export class FinanceService
+  implements DashboardWidgetProviderContract, ModuleSearchProviderContract
+{
   public readonly moduleId = 'finance';
   public readonly requiredPermissions = ['finance.reports.read', 'finance.payables.read'];
 
@@ -60,8 +77,122 @@ export class FinanceService implements DashboardWidgetProviderContract {
     private readonly capabilities: CapabilityAccessorPort,
   ) {}
 
+  /**
+   * Executes a critical financial mutation with transactional idempotency keyed by
+   * (tenant_id, producer, idempotency_key) whenever ctx.idempotencyKey is supplied.
+   */
+  private async runIdempotent<T>(
+    tx: SqlClient,
+    ctx: ExecutionContext,
+    producer: string,
+    requestPayload: unknown,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const key = ctx.idempotencyKey?.trim();
+    if (!key) {
+      return work();
+    }
+
+    const reqHash = hashIdempotencyRequest(producer, requestPayload);
+    const existing = await tx.query<{ request_digest: string; response_json: T }>(
+      `SELECT request_digest, response_json
+       FROM integration.command_idempotency
+       WHERE tenant_id = $1 AND producer = $2 AND idempotency_key = $3
+       FOR UPDATE`,
+      [ctx.tenantId, producer, key],
+    );
+
+    if (existing.rows[0]) {
+      if (existing.rows[0].request_digest !== reqHash) {
+        throw new ConflictError(
+          `Chave de idempotência "${key}" já utilizada para "${producer}" com parâmetros divergentes.`,
+        );
+      }
+      return existing.rows[0].response_json;
+    }
+
+    const result = await work();
+
+    await tx.query(
+      `INSERT INTO integration.command_idempotency (
+        id, tenant_id, company_id, producer, idempotency_key, request_digest, response_json
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [uuidv7(), ctx.tenantId, ctx.companyId ?? null, producer, key, reqHash, JSON.stringify(result)],
+    );
+
+    return result;
+  }
+
+  /**
+   * Decoupled global search provider (`ModuleSearchProviderContract`).
+   * Strictly enforces contextual RBAC by company and branch.
+   */
+  async search(ctx: ExecutionContext, query: string): Promise<SearchResultItem[]> {
+    const allowedCompanies = getAuthorizedCompanyIds(ctx, 'finance.payables.read');
+    if (allowedCompanies !== 'ALL' && allowedCompanies.length === 0) {
+      return [];
+    }
+
+    const q = `%${query.trim()}%`;
+    return this.db.withTenant(ctx.tenantId, async (tx) => {
+      const clauses = [
+        'tenant_id = $1',
+        '(description ILIKE $2 OR counterparty_name ILIKE $2 OR document_number ILIKE $2)',
+      ];
+      const params: unknown[] = [ctx.tenantId, q];
+      if (allowedCompanies !== 'ALL') {
+        params.push(allowedCompanies);
+        clauses.push(`company_id = ANY($${params.length}::uuid[])`);
+      }
+
+      const res = await tx.query<{
+        id: string;
+        company_id: string;
+        branch_id: string | null;
+        document_number: string;
+        description: string;
+        counterparty_name: string;
+        status: string;
+      }>(
+        `SELECT id, company_id, branch_id, document_number, description, counterparty_name, status
+         FROM finance.payables
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY created_at DESC
+         LIMIT 12`,
+        params,
+      );
+
+      const items: SearchResultItem[] = [];
+      for (const row of res.rows) {
+        if (
+          !hasContextualPermission(ctx, {
+            permission: 'finance.payables.read',
+            companyId: row.company_id,
+            branchId: row.branch_id ?? undefined,
+          })
+        ) {
+          continue;
+        }
+        items.push({
+          id: String(row.id),
+          category: 'Conta a Pagar',
+          title: `${row.document_number} — ${row.description}`,
+          subtitle: `${row.counterparty_name} • ${row.status}`,
+          route: '/finance/payables',
+        });
+        if (items.length >= 6) break;
+      }
+
+      return items;
+    });
+  }
+
   async listBankAccounts(ctx: ExecutionContext, companyId: string) {
-    assertPermission(ctx, 'finance.payables.read');
+    assertContextualPermission(ctx, {
+      permission: 'finance.payables.read',
+      companyId,
+      branchId: ctx.branchId,
+    });
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       const res = await tx.query(
         `SELECT id, code, name, bank_name, agency, account_number, currency,
@@ -79,8 +210,8 @@ export class FinanceService implements DashboardWidgetProviderContract {
         agency: r.agency ? String(r.agency) : null,
         accountNumber: r.account_number ? String(r.account_number) : null,
         currency: String(r.currency),
-        openingBalance: Money.fromDecimal(String(r.opening_balance)).toDecimalString(),
-        currentBalance: Money.fromDecimal(String(r.current_balance)).toDecimalString(),
+        openingBalance: Money.fromDecimal(String(r.opening_balance), String(r.currency)).toDecimalString(),
+        currentBalance: Money.fromDecimal(String(r.current_balance), String(r.currency)).toDecimalString(),
         isActive: Boolean(r.is_active),
       }));
     });
@@ -95,18 +226,24 @@ export class FinanceService implements DashboardWidgetProviderContract {
       bankName: string;
       agency?: string;
       accountNumber?: string;
+      currency?: string;
       openingBalance?: string;
     },
   ) {
-    assertPermission(ctx, 'finance.accounts.manage');
-    const opening = Money.fromDecimal(input.openingBalance ?? '0.0000');
+    assertContextualPermission(ctx, {
+      permission: 'finance.accounts.manage',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
+    const currency = (input.currency ?? 'BRL').toUpperCase();
+    const opening = Money.fromDecimal(input.openingBalance ?? '0.0000', currency);
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
         `INSERT INTO finance.bank_accounts (
           id, tenant_id, company_id, code, name, bank_name, agency, account_number,
           currency, opening_balance, current_balance
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'BRL', $9, $9)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
         [
           id,
           ctx.tenantId,
@@ -116,6 +253,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
           input.bankName,
           input.agency ?? null,
           input.accountNumber ?? null,
+          currency,
           opening.toDecimalString(),
         ],
       );
@@ -125,14 +263,18 @@ export class FinanceService implements DashboardWidgetProviderContract {
         action: 'finance.bank_account.created',
         entityType: 'BankAccount',
         entityId: id,
-        afterState: { ...input, openingBalance: opening.toDecimalString() },
+        afterState: { ...input, currency, openingBalance: opening.toDecimalString() },
       });
-      return { id, ...input, currentBalance: opening.toDecimalString() };
+      return { id, ...input, currency, currentBalance: opening.toDecimalString() };
     });
   }
 
   async listCategories(ctx: ExecutionContext, companyId: string) {
-    assertPermission(ctx, 'finance.payables.read');
+    assertContextualPermission(ctx, {
+      permission: 'finance.payables.read',
+      companyId,
+      branchId: ctx.branchId,
+    });
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       const res = await tx.query(
         `SELECT id, code, name, kind, dre_group, is_active
@@ -156,7 +298,11 @@ export class FinanceService implements DashboardWidgetProviderContract {
     ctx: ExecutionContext,
     input: { companyId: string; code: string; name: string; kind: 'REVENUE' | 'EXPENSE' | 'TRANSFER'; dreGroup?: string },
   ) {
-    assertPermission(ctx, 'finance.accounts.manage');
+    assertContextualPermission(ctx, {
+      permission: 'finance.accounts.manage',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
@@ -180,18 +326,40 @@ export class FinanceService implements DashboardWidgetProviderContract {
     ctx: ExecutionContext,
     filters: { companyId: string; status?: string; search?: string },
   ) {
-    assertPermission(ctx, 'finance.payables.read');
+    const allowedBranches = getAuthorizedBranchIds(ctx, 'finance.payables.read', filters.companyId);
+    if (ctx.branchId) {
+      assertContextualPermission(ctx, {
+        permission: 'finance.payables.read',
+        companyId: filters.companyId,
+        branchId: ctx.branchId,
+      });
+    } else if (allowedBranches !== 'ALL' && allowedBranches.length === 0) {
+      assertContextualPermission(ctx, {
+        permission: 'finance.payables.read',
+        companyId: filters.companyId,
+      });
+    }
+
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       const clauses = ['p.tenant_id = $1', 'p.company_id = $2'];
       const params: unknown[] = [ctx.tenantId, filters.companyId];
 
+      if (ctx.branchId) {
+        params.push(ctx.branchId);
+        clauses.push(`(p.branch_id IS NULL OR p.branch_id = $${params.length})`);
+      } else if (allowedBranches !== 'ALL') {
+        params.push(allowedBranches);
+        clauses.push(`(p.branch_id IS NULL OR p.branch_id = ANY($${params.length}::uuid[]))`);
+      }
       if (filters.status) {
         params.push(filters.status);
         clauses.push(`p.status = $${params.length}`);
       }
       if (filters.search) {
         params.push(`%${filters.search}%`);
-        clauses.push(`(p.description ILIKE $${params.length} OR p.counterparty_name ILIKE $${params.length} OR p.document_number ILIKE $${params.length})`);
+        clauses.push(
+          `(p.description ILIKE $${params.length} OR p.counterparty_name ILIKE $${params.length} OR p.document_number ILIKE $${params.length})`,
+        );
       }
 
       const res = await tx.query(
@@ -216,7 +384,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
         categoryName: String(r.category_name),
         bankAccountId: r.bank_account_id ? String(r.bank_account_id) : null,
         bankAccountName: r.bank_account_name ? String(r.bank_account_name) : null,
-        amount: Money.fromDecimal(String(r.amount)).toDecimalString(),
+        amount: Money.fromDecimal(String(r.amount), String(r.currency)).toDecimalString(),
         currency: String(r.currency),
         issueDate: toIsoDate(r.issue_date),
         dueDate: toIsoDate(r.due_date),
@@ -241,6 +409,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
       categoryId: string;
       bankAccountId?: string | null;
       amount: string;
+      currency?: string;
       issueDate: string;
       dueDate: string;
       sourceModule?: string | null;
@@ -248,8 +417,14 @@ export class FinanceService implements DashboardWidgetProviderContract {
       allocations?: Array<{ costCenterId: string; percentageBps: number }>;
     },
   ) {
-    assertPermission(ctx, 'finance.payables.create');
-    const amount = Money.fromDecimal(input.amount);
+    const targetBranchId = input.branchId ?? ctx.branchId ?? null;
+    assertContextualPermission(ctx, {
+      permission: 'finance.payables.create',
+      companyId: input.companyId,
+      branchId: targetBranchId ?? undefined,
+    });
+    const currency = (input.currency ?? 'BRL').toUpperCase();
+    const amount = Money.fromDecimal(input.amount, currency);
     if (!amount.isPositive()) {
       throw new ValidationError('Valor da conta a pagar deve ser maior que zero');
     }
@@ -259,11 +434,46 @@ export class FinanceService implements DashboardWidgetProviderContract {
         ? amount.allocateByBps(input.allocations.map((a) => BigInt(a.percentageBps)))
         : [];
 
-    const initialStatus: PayableStatus = amount.greaterThan(APPROVAL_THRESHOLD)
-      ? 'PENDING_APPROVAL'
-      : 'OPEN';
+    const initialStatus: PayableStatus =
+      currency === 'BRL' && amount.greaterThan(APPROVAL_THRESHOLD)
+        ? 'PENDING_APPROVAL'
+        : 'OPEN';
 
     return this.db.withTenant(ctx.tenantId, async (tx) => {
+      // Validate same-company references
+      const catCheck = await tx.query(
+        `SELECT id FROM finance.financial_categories WHERE id = $1 AND tenant_id = $2 AND company_id = $3`,
+        [input.categoryId, ctx.tenantId, input.companyId],
+      );
+      if (catCheck.rows.length === 0) {
+        throw new ValidationError('Categoria financeira não pertence à empresa selecionada');
+      }
+
+      if (input.bankAccountId) {
+        const accCheck = await tx.query<{ currency: string }>(
+          `SELECT currency FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2 AND company_id = $3`,
+          [input.bankAccountId, ctx.tenantId, input.companyId],
+        );
+        if (!accCheck.rows[0]) {
+          throw new ValidationError('Conta bancária informada não pertence à empresa selecionada');
+        }
+        if (accCheck.rows[0].currency !== currency) {
+          throw new ValidationError(
+            `Moeda da conta bancária (${accCheck.rows[0].currency}) diverge da moeda do título (${currency})`,
+          );
+        }
+      }
+
+      if (targetBranchId) {
+        const brCheck = await tx.query(
+          `SELECT id FROM core.branches WHERE id = $1 AND tenant_id = $2 AND company_id = $3`,
+          [targetBranchId, ctx.tenantId, input.companyId],
+        );
+        if (brCheck.rows.length === 0) {
+          throw new ValidationError('Filial informada não pertence à empresa selecionada');
+        }
+      }
+
       if (input.externalReference) {
         const dup = await tx.query(
           `SELECT id FROM finance.payables
@@ -289,18 +499,19 @@ export class FinanceService implements DashboardWidgetProviderContract {
           id, tenant_id, company_id, branch_id, document_number, description, counterparty_name,
           category_id, bank_account_id, amount, currency, issue_date, due_date, status,
           source_module, external_reference
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'BRL', $11, $12, $13, $14, $15)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
         [
           id,
           ctx.tenantId,
           input.companyId,
-          input.branchId ?? ctx.branchId ?? null,
+          targetBranchId,
           documentNumber,
           input.description,
           input.counterpartyName,
           input.categoryId,
           input.bankAccountId ?? null,
           amount.toDecimalString(),
+          currency,
           input.issueDate,
           input.dueDate,
           initialStatus,
@@ -313,6 +524,13 @@ export class FinanceService implements DashboardWidgetProviderContract {
         for (let i = 0; i < input.allocations.length; i++) {
           const alloc = input.allocations[i]!;
           const part = allocatedParts[i]!;
+          const ccCheck = await tx.query(
+            `SELECT id FROM core.cost_centers WHERE id = $1 AND tenant_id = $2 AND company_id = $3`,
+            [alloc.costCenterId, ctx.tenantId, input.companyId],
+          );
+          if (ccCheck.rows.length === 0) {
+            throw new ValidationError('Centro de custo do rateio não pertence à empresa selecionada');
+          }
           await tx.query(
             `INSERT INTO finance.payable_allocations (id, tenant_id, payable_id, cost_center_id, percentage_bps, amount)
              VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -327,274 +545,424 @@ export class FinanceService implements DashboardWidgetProviderContract {
         action: 'finance.payable.created',
         entityType: 'Payable',
         entityId: id,
-        afterState: { documentNumber, amount: amount.toDecimalString(), status: initialStatus },
+        afterState: { documentNumber, amount: amount.toDecimalString(), currency, status: initialStatus },
       });
 
-      return { id, documentNumber, amount: amount.toDecimalString(), status: initialStatus };
+      return { id, documentNumber, amount: amount.toDecimalString(), currency, status: initialStatus };
     });
   }
 
   async approvePayable(ctx: ExecutionContext, payableId: string) {
-    assertPermission(ctx, 'finance.payables.approve');
     return this.db.withTenant(ctx.tenantId, async (tx) => {
-      const res = await tx.query<{
-        company_id: string;
-        document_number: string;
-        counterparty_name: string;
-        amount: string;
-        currency: string;
-        due_date: string;
-        status: PayableStatus;
-        source_module: string | null;
-        external_reference: string | null;
-      }>(
-        `SELECT company_id, document_number, counterparty_name, amount::text, currency, due_date, status, source_module, external_reference
-         FROM finance.payables WHERE id = $1 AND tenant_id = $2`,
-        [payableId, ctx.tenantId],
-      );
-      const row = res.rows[0];
-      if (!row) throw new NotFoundError('Conta a pagar', payableId);
-      assertPayableTransition(row.status, 'APPROVED');
+      return this.runIdempotent(tx, ctx, 'finance.payable.approve', { payableId }, async () => {
+        const res = await tx.query<{
+          company_id: string;
+          branch_id: string | null;
+          document_number: string;
+          counterparty_name: string;
+          amount: string;
+          currency: string;
+          due_date: string;
+          status: PayableStatus;
+          source_module: string | null;
+          external_reference: string | null;
+          version: number;
+        }>(
+          `SELECT company_id, branch_id, document_number, counterparty_name, amount::text,
+                  currency, due_date, status, source_module, external_reference, version
+           FROM finance.payables WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+          [payableId, ctx.tenantId],
+        );
+        const row = res.rows[0];
+        if (!row) throw new NotFoundError('Conta a pagar', payableId);
 
-      await tx.query(
-        `UPDATE finance.payables
-         SET status = 'APPROVED', approved_by = $3, approved_at = NOW(), version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND tenant_id = $2`,
-        [payableId, ctx.tenantId, ctx.actorUserId],
-      );
+        const amountMoney = Money.fromDecimal(row.amount, row.currency);
+        assertContextualPermission(ctx, {
+          permission: 'finance.payables.approve',
+          companyId: row.company_id,
+          branchId: row.branch_id ?? undefined,
+          approvalAmount: amountMoney,
+        });
 
-      const payload: FinancePayableApprovedV1 = {
-        payableId,
-        documentNumber: row.document_number,
-        vendorName: row.counterparty_name,
-        amount: Money.fromDecimal(row.amount).toDecimalString(),
-        currency: row.currency,
-        dueDate: toIsoDate(row.due_date),
-        sourceModule: row.source_module,
-        externalReference: row.external_reference,
-      };
+        assertPayableTransition(row.status, 'APPROVED');
 
-      await this.eventBus.publishInTransaction(tx, {
-        type: EVENT_TYPES.FINANCE_PAYABLE_APPROVED_V1,
-        tenantId: ctx.tenantId,
-        companyId: row.company_id,
-        sourceModule: 'finance',
-        correlationId: ctx.correlationId,
-        payload,
+        const upd = await tx.query(
+          `UPDATE finance.payables
+           SET status = 'APPROVED', approved_by = $3, approved_at = NOW(), version = version + 1, updated_at = NOW()
+           WHERE id = $1 AND tenant_id = $2 AND version = $4`,
+          [payableId, ctx.tenantId, ctx.actorUserId, row.version],
+        );
+        if (upd.rowCount !== 1) {
+          throw new ConflictError('Conflito de concorrência ao aprovar título a pagar; tente novamente.');
+        }
+
+        const payload: FinancePayableApprovedV1 = {
+          payableId,
+          documentNumber: row.document_number,
+          vendorName: row.counterparty_name,
+          amount: amountMoney.toDecimalString(),
+          currency: row.currency,
+          dueDate: toIsoDate(row.due_date),
+          sourceModule: row.source_module,
+          externalReference: row.external_reference,
+        };
+
+        await this.eventBus.publishInTransaction(tx, {
+          type: EVENT_TYPES.FINANCE_PAYABLE_APPROVED_V1,
+          tenantId: ctx.tenantId,
+          companyId: row.company_id,
+          sourceModule: 'finance',
+          correlationId: ctx.correlationId,
+          payload,
+        });
+
+        await this.audit.recordInTransaction(tx, {
+          ctx,
+          moduleId: 'finance',
+          action: 'finance.payable.approved',
+          entityType: 'Payable',
+          entityId: payableId,
+          beforeState: { status: row.status },
+          afterState: { status: 'APPROVED', amount: amountMoney.toDecimalString() },
+        });
+
+        return { id: payableId, status: 'APPROVED' as const };
       });
-
-      await this.audit.recordInTransaction(tx, {
-        ctx,
-        moduleId: 'finance',
-        action: 'finance.payable.approved',
-        entityType: 'Payable',
-        entityId: payableId,
-        beforeState: { status: row.status },
-        afterState: { status: 'APPROVED' },
-      });
-
-      return { id: payableId, status: 'APPROVED' as const };
     });
   }
 
   async payPayable(ctx: ExecutionContext, payableId: string, input: { bankAccountId?: string }) {
-    assertPermission(ctx, 'finance.payables.pay');
     return this.db.withTenant(ctx.tenantId, async (tx) => {
-      const res = await tx.query<{
-        company_id: string;
-        document_number: string;
-        description: string;
-        category_id: string;
-        bank_account_id: string | null;
-        amount: string;
-        currency: string;
-        status: PayableStatus;
-        source_module: string | null;
-        external_reference: string | null;
-      }>(
-        `SELECT company_id, document_number, description, category_id, bank_account_id,
-                amount::text, currency, status, source_module, external_reference
-         FROM finance.payables WHERE id = $1 AND tenant_id = $2`,
-        [payableId, ctx.tenantId],
-      );
-      const row = res.rows[0];
-      if (!row) throw new NotFoundError('Conta a pagar', payableId);
-      assertPayableTransition(row.status, 'PAID');
-
-      const bankAccountId = input.bankAccountId ?? row.bank_account_id;
-      if (!bankAccountId) {
-        throw new ValidationError('Selecione a conta bancária para liquidação do pagamento');
-      }
-
-      const accRes = await tx.query<{ current_balance: string }>(
-        `SELECT current_balance::text FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2`,
-        [bankAccountId, ctx.tenantId],
-      );
-      if (!accRes.rows[0]) throw new NotFoundError('Conta bancária', bankAccountId);
-
-      const amount = Money.fromDecimal(row.amount);
-      const currentBal = Money.fromDecimal(accRes.rows[0].current_balance);
-      const nextBal = currentBal.subtract(amount);
-      const paidAt = new Date().toISOString();
-
-      await tx.query(
-        `UPDATE finance.bank_accounts
-         SET current_balance = $3, version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND tenant_id = $2`,
-        [bankAccountId, ctx.tenantId, nextBal.toDecimalString()],
-      );
-
-      await tx.query(
-        `UPDATE finance.payables
-         SET status = 'PAID', bank_account_id = $3, paid_at = $4, version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND tenant_id = $2`,
-        [payableId, ctx.tenantId, bankAccountId, paidAt],
-      );
-
-      await tx.query(
-        `INSERT INTO finance.ledger_entries (
-          id, tenant_id, company_id, bank_account_id, category_id, entry_type,
-          amount, balance_after, reference_type, reference_id, description, occurred_at
-        ) VALUES ($1, $2, $3, $4, $5, 'DEBIT', $6, $7, 'PAYABLE', $8, $9, $10)`,
-        [
-          uuidv7(),
-          ctx.tenantId,
-          row.company_id,
-          bankAccountId,
-          row.category_id,
-          amount.negate().toDecimalString(),
-          nextBal.toDecimalString(),
-          payableId,
-          `Pagamento ${row.document_number} — ${row.description}`,
-          paidAt,
-        ],
-      );
-
-      const eventPayload: FinancePaymentCompletedV1 = {
-        payableId,
-        documentNumber: row.document_number,
-        paidAmount: amount.toDecimalString(),
-        currency: row.currency,
-        paidAt,
-        bankAccountId,
-        sourceModule: row.source_module,
-        externalReference: row.external_reference,
-      };
-
-      const evt = await this.eventBus.publishInTransaction(tx, {
-        type: EVENT_TYPES.FINANCE_PAYMENT_COMPLETED_V1,
-        tenantId: ctx.tenantId,
-        companyId: row.company_id,
-        sourceModule: 'finance',
-        correlationId: ctx.correlationId,
-        payload: eventPayload,
-      });
-
-      await this.audit.recordInTransaction(tx, {
+      return this.runIdempotent(
+        tx,
         ctx,
-        moduleId: 'finance',
-        action: 'finance.payable.paid',
-        entityType: 'Payable',
-        entityId: payableId,
-        beforeState: { status: row.status, balance: currentBal.toDecimalString() },
-        afterState: { status: 'PAID', balance: nextBal.toDecimalString(), outboxEventId: evt.id },
-      });
+        'finance.payable.pay',
+        { payableId, bankAccountId: input.bankAccountId ?? null },
+        async () => {
+          const res = await tx.query<{
+            company_id: string;
+            branch_id: string | null;
+            document_number: string;
+            description: string;
+            category_id: string;
+            bank_account_id: string | null;
+            amount: string;
+            currency: string;
+            status: PayableStatus;
+            source_module: string | null;
+            external_reference: string | null;
+            version: number;
+          }>(
+            `SELECT company_id, branch_id, document_number, description, category_id, bank_account_id,
+                    amount::text, currency, status, source_module, external_reference, version
+             FROM finance.payables WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [payableId, ctx.tenantId],
+          );
+          const row = res.rows[0];
+          if (!row) throw new NotFoundError('Conta a pagar', payableId);
 
-      return { id: payableId, status: 'PAID' as const, paidAt, balanceAfter: nextBal.toDecimalString(), eventId: evt.id };
+          assertContextualPermission(ctx, {
+            permission: 'finance.payables.pay',
+            companyId: row.company_id,
+            branchId: row.branch_id ?? undefined,
+          });
+
+          assertPayableTransition(row.status, 'PAID');
+
+          const bankAccountId = input.bankAccountId ?? row.bank_account_id;
+          if (!bankAccountId) {
+            throw new ValidationError('Selecione a conta bancária para liquidação do pagamento');
+          }
+
+          const accRes = await tx.query<{
+            company_id: string;
+            currency: string;
+            is_active: boolean;
+            current_balance: string;
+            version: number;
+          }>(
+            `SELECT company_id, currency, is_active, current_balance::text, version
+             FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [bankAccountId, ctx.tenantId],
+          );
+          const acc = accRes.rows[0];
+          if (!acc) throw new NotFoundError('Conta bancária', bankAccountId);
+          if (!acc.is_active) {
+            throw new DomainRuleError('Conta bancária selecionada encontra-se inativa');
+          }
+          if (acc.company_id !== row.company_id) {
+            throw new ValidationError('Conta bancária não pertence à mesma empresa do título a pagar');
+          }
+          if (acc.currency !== row.currency) {
+            throw new ValidationError(
+              `Moeda da conta bancária (${acc.currency}) diverge da moeda do título (${row.currency})`,
+            );
+          }
+
+          const amount = Money.fromDecimal(row.amount, row.currency);
+          const currentBal = Money.fromDecimal(acc.current_balance, acc.currency);
+          const paidAt = new Date().toISOString();
+
+          const balUpd = await tx.query<{ current_balance: string }>(
+            `UPDATE finance.bank_accounts
+             SET current_balance = current_balance - $3::numeric,
+                 version = version + 1,
+                 updated_at = NOW()
+             WHERE id = $1 AND tenant_id = $2 AND version = $4
+             RETURNING current_balance::text`,
+            [bankAccountId, ctx.tenantId, amount.toDecimalString(), acc.version],
+          );
+          if (balUpd.rows.length !== 1) {
+            throw new ConflictError('Conflito concorrente ao atualizar saldo da conta bancária; tente novamente.');
+          }
+          const nextBal = Money.fromDecimal(balUpd.rows[0]!.current_balance, acc.currency);
+
+          const payUpd = await tx.query(
+            `UPDATE finance.payables
+             SET status = 'PAID', bank_account_id = $3, paid_at = $4, version = version + 1, updated_at = NOW()
+             WHERE id = $1 AND tenant_id = $2 AND version = $5`,
+            [payableId, ctx.tenantId, bankAccountId, paidAt, row.version],
+          );
+          if (payUpd.rowCount !== 1) {
+            throw new ConflictError('Conflito concorrente ao liquidar conta a pagar; título já alterado.');
+          }
+
+          await tx.query(
+            `INSERT INTO finance.ledger_entries (
+              id, tenant_id, company_id, bank_account_id, category_id, entry_type,
+              amount, balance_after, reference_type, reference_id, description, occurred_at
+            ) VALUES ($1, $2, $3, $4, $5, 'DEBIT', $6, $7, 'PAYABLE', $8, $9, $10)`,
+            [
+              uuidv7(),
+              ctx.tenantId,
+              row.company_id,
+              bankAccountId,
+              row.category_id,
+              amount.negate().toDecimalString(),
+              nextBal.toDecimalString(),
+              payableId,
+              `Pagamento ${row.document_number} — ${row.description}`,
+              paidAt,
+            ],
+          );
+
+          const eventPayload: FinancePaymentCompletedV1 = {
+            payableId,
+            documentNumber: row.document_number,
+            paidAmount: amount.toDecimalString(),
+            currency: row.currency,
+            paidAt,
+            bankAccountId,
+            sourceModule: row.source_module,
+            externalReference: row.external_reference,
+          };
+
+          const evt = await this.eventBus.publishInTransaction(tx, {
+            type: EVENT_TYPES.FINANCE_PAYMENT_COMPLETED_V1,
+            tenantId: ctx.tenantId,
+            companyId: row.company_id,
+            sourceModule: 'finance',
+            correlationId: ctx.correlationId,
+            payload: eventPayload,
+            metadata: { actorUserId: ctx.actorUserId },
+          });
+
+          await this.audit.recordInTransaction(tx, {
+            ctx,
+            moduleId: 'finance',
+            action: 'finance.payable.paid',
+            entityType: 'Payable',
+            entityId: payableId,
+            beforeState: { status: row.status, balance: currentBal.toDecimalString() },
+            afterState: { status: 'PAID', balance: nextBal.toDecimalString(), outboxEventId: evt.id },
+          });
+
+          return {
+            id: payableId,
+            status: 'PAID' as const,
+            paidAt,
+            balanceAfter: nextBal.toDecimalString(),
+            eventId: evt.id,
+          };
+        },
+      );
     });
   }
 
   /**
    * Formal financial reversal: preserves historical record, writes compensating REVERSAL ledger entry,
-   * restores bank balance, and enforces mandatory justification + audit trail.
+   * atomically restores bank balance under row locks, publishes `finance.payment.reversed.v1`,
+   * and enforces mandatory justification + audit trail.
    */
   async reversePayable(ctx: ExecutionContext, payableId: string, justification: string) {
-    assertPermission(ctx, 'finance.payables.reverse');
     if (justification.trim().length < 10) {
       throw new ValidationError('Estorno financeiro exige justificativa formal de ao menos 10 caracteres');
     }
 
     return this.db.withTenant(ctx.tenantId, async (tx) => {
-      const res = await tx.query<{
-        company_id: string;
-        document_number: string;
-        category_id: string;
-        bank_account_id: string;
-        amount: string;
-        status: PayableStatus;
-      }>(
-        `SELECT company_id, document_number, category_id, bank_account_id, amount::text, status
-         FROM finance.payables WHERE id = $1 AND tenant_id = $2`,
-        [payableId, ctx.tenantId],
-      );
-      const row = res.rows[0];
-      if (!row) throw new NotFoundError('Conta a pagar', payableId);
-      assertPayableTransition(row.status, 'REVERSED');
-
-      const accRes = await tx.query<{ current_balance: string }>(
-        `SELECT current_balance::text FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2`,
-        [row.bank_account_id, ctx.tenantId],
-      );
-      const origLedger = await tx.query<{ id: string }>(
-        `SELECT id FROM finance.ledger_entries
-         WHERE tenant_id = $1 AND reference_type = 'PAYABLE' AND reference_id = $2 AND entry_type = 'DEBIT'
-         ORDER BY occurred_at DESC LIMIT 1`,
-        [ctx.tenantId, payableId],
-      );
-
-      const amount = Money.fromDecimal(row.amount);
-      const currBal = Money.fromDecimal(accRes.rows[0]?.current_balance ?? '0');
-      const restoredBal = currBal.add(amount);
-
-      await tx.query(
-        `UPDATE finance.bank_accounts SET current_balance = $3, version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND tenant_id = $2`,
-        [row.bank_account_id, ctx.tenantId, restoredBal.toDecimalString()],
-      );
-
-      await tx.query(
-        `UPDATE finance.payables
-         SET status = 'REVERSED', reversal_reason = $3, reversed_at = NOW(), version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND tenant_id = $2`,
-        [payableId, ctx.tenantId, justification],
-      );
-
-      await tx.query(
-        `INSERT INTO finance.ledger_entries (
-          id, tenant_id, company_id, bank_account_id, category_id, entry_type,
-          amount, balance_after, reference_type, reference_id, reversed_entry_id, description
-        ) VALUES ($1, $2, $3, $4, $5, 'REVERSAL', $6, $7, 'PAYABLE_REVERSAL', $8, $9, $10)`,
-        [
-          uuidv7(),
-          ctx.tenantId,
-          row.company_id,
-          row.bank_account_id,
-          row.category_id,
-          amount.toDecimalString(),
-          restoredBal.toDecimalString(),
-          payableId,
-          origLedger.rows[0]?.id ?? null,
-          `Estorno ${row.document_number}: ${justification.slice(0, 120)}`,
-        ],
-      );
-
-      await this.audit.recordInTransaction(tx, {
+      return this.runIdempotent(
+        tx,
         ctx,
-        moduleId: 'finance',
-        action: 'finance.payable.reversed',
-        entityType: 'Payable',
-        entityId: payableId,
-        beforeState: { status: 'PAID', balance: currBal.toDecimalString() },
-        afterState: { status: 'REVERSED', balance: restoredBal.toDecimalString() },
-        justification,
-      });
+        'finance.payable.reverse',
+        { payableId, justification: justification.trim() },
+        async () => {
+          const res = await tx.query<{
+            company_id: string;
+            branch_id: string | null;
+            document_number: string;
+            category_id: string;
+            bank_account_id: string | null;
+            amount: string;
+            currency: string;
+            status: PayableStatus;
+            source_module: string | null;
+            external_reference: string | null;
+            version: number;
+          }>(
+            `SELECT company_id, branch_id, document_number, category_id, bank_account_id,
+                    amount::text, currency, status, source_module, external_reference, version
+             FROM finance.payables WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [payableId, ctx.tenantId],
+          );
+          const row = res.rows[0];
+          if (!row) throw new NotFoundError('Conta a pagar', payableId);
 
-      return { id: payableId, status: 'REVERSED' as const, balanceAfter: restoredBal.toDecimalString() };
+          assertContextualPermission(ctx, {
+            permission: 'finance.payables.reverse',
+            companyId: row.company_id,
+            branchId: row.branch_id ?? undefined,
+          });
+
+          assertPayableTransition(row.status, 'REVERSED');
+          if (!row.bank_account_id) {
+            throw new DomainRuleError('Título liquidado não possui conta bancária vinculada para estorno');
+          }
+
+          const accRes = await tx.query<{
+            company_id: string;
+            currency: string;
+            current_balance: string;
+            version: number;
+          }>(
+            `SELECT company_id, currency, current_balance::text, version
+             FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [row.bank_account_id, ctx.tenantId],
+          );
+          const acc = accRes.rows[0];
+          if (!acc) throw new NotFoundError('Conta bancária', row.bank_account_id);
+          if (acc.company_id !== row.company_id || acc.currency !== row.currency) {
+            throw new DomainRuleError('Inconsistência de empresa ou moeda na conta bancária vinculada ao estorno');
+          }
+
+          const origLedger = await tx.query<{ id: string }>(
+            `SELECT id FROM finance.ledger_entries
+             WHERE tenant_id = $1 AND reference_type = 'PAYABLE' AND reference_id = $2 AND entry_type = 'DEBIT'
+             ORDER BY occurred_at DESC LIMIT 1`,
+            [ctx.tenantId, payableId],
+          );
+
+          const amount = Money.fromDecimal(row.amount, row.currency);
+          const currBal = Money.fromDecimal(acc.current_balance, acc.currency);
+          const reversedAt = new Date().toISOString();
+
+          const balUpd = await tx.query<{ current_balance: string }>(
+            `UPDATE finance.bank_accounts
+             SET current_balance = current_balance + $3::numeric,
+                 version = version + 1,
+                 updated_at = NOW()
+             WHERE id = $1 AND tenant_id = $2 AND version = $4
+             RETURNING current_balance::text`,
+            [row.bank_account_id, ctx.tenantId, amount.toDecimalString(), acc.version],
+          );
+          if (balUpd.rows.length !== 1) {
+            throw new ConflictError('Conflito concorrente ao estornar saldo da conta bancária');
+          }
+          const restoredBal = Money.fromDecimal(balUpd.rows[0]!.current_balance, acc.currency);
+
+          const payUpd = await tx.query(
+            `UPDATE finance.payables
+             SET status = 'REVERSED', reversal_reason = $3, reversed_at = $4, version = version + 1, updated_at = NOW()
+             WHERE id = $1 AND tenant_id = $2 AND version = $5`,
+            [payableId, ctx.tenantId, justification, reversedAt, row.version],
+          );
+          if (payUpd.rowCount !== 1) {
+            throw new ConflictError('Conflito concorrente ao estornar conta a pagar');
+          }
+
+          await tx.query(
+            `INSERT INTO finance.ledger_entries (
+              id, tenant_id, company_id, bank_account_id, category_id, entry_type,
+              amount, balance_after, reference_type, reference_id, reversed_entry_id, description, occurred_at
+            ) VALUES ($1, $2, $3, $4, $5, 'REVERSAL', $6, $7, 'PAYABLE_REVERSAL', $8, $9, $10, $11)`,
+            [
+              uuidv7(),
+              ctx.tenantId,
+              row.company_id,
+              row.bank_account_id,
+              row.category_id,
+              amount.toDecimalString(),
+              restoredBal.toDecimalString(),
+              payableId,
+              origLedger.rows[0]?.id ?? null,
+              `Estorno ${row.document_number}: ${justification.slice(0, 120)}`,
+              reversedAt,
+            ],
+          );
+
+          const reversalPayload: FinancePaymentReversedV1 = {
+            payableId,
+            documentNumber: row.document_number,
+            reversedAmount: amount.toDecimalString(),
+            currency: row.currency,
+            reversedAt,
+            bankAccountId: row.bank_account_id,
+            reason: justification,
+            sourceModule: row.source_module,
+            externalReference: row.external_reference,
+          };
+
+          const evt = await this.eventBus.publishInTransaction(tx, {
+            type: EVENT_TYPES.FINANCE_PAYMENT_REVERSED_V1,
+            tenantId: ctx.tenantId,
+            companyId: row.company_id,
+            sourceModule: 'finance',
+            correlationId: ctx.correlationId,
+            payload: reversalPayload,
+            metadata: { actorUserId: ctx.actorUserId },
+          });
+
+          await this.audit.recordInTransaction(tx, {
+            ctx,
+            moduleId: 'finance',
+            action: 'finance.payable.reversed',
+            entityType: 'Payable',
+            entityId: payableId,
+            beforeState: { status: 'PAID', balance: currBal.toDecimalString() },
+            afterState: {
+              status: 'REVERSED',
+              balance: restoredBal.toDecimalString(),
+              outboxEventId: evt.id,
+            },
+            justification,
+          });
+
+          return {
+            id: payableId,
+            status: 'REVERSED' as const,
+            balanceAfter: restoredBal.toDecimalString(),
+            eventId: evt.id,
+          };
+        },
+      );
     });
   }
 
   async listReceivables(ctx: ExecutionContext, filters: { companyId: string; status?: string }) {
-    assertPermission(ctx, 'finance.receivables.read');
+    assertContextualPermission(ctx, {
+      permission: 'finance.receivables.read',
+      companyId: filters.companyId,
+      branchId: ctx.branchId,
+    });
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       const clauses = ['r.tenant_id = $1', 'r.company_id = $2'];
       const params: unknown[] = [ctx.tenantId, filters.companyId];
@@ -623,8 +991,8 @@ export class FinanceService implements DashboardWidgetProviderContract {
         categoryName: String(r.category_name),
         bankAccountId: r.bank_account_id ? String(r.bank_account_id) : null,
         bankAccountName: r.bank_account_name ? String(r.bank_account_name) : null,
-        amount: Money.fromDecimal(String(r.amount)).toDecimalString(),
-        receivedAmount: Money.fromDecimal(String(r.received_amount)).toDecimalString(),
+        amount: Money.fromDecimal(String(r.amount), String(r.currency)).toDecimalString(),
+        receivedAmount: Money.fromDecimal(String(r.received_amount), String(r.currency)).toDecimalString(),
         currency: String(r.currency),
         issueDate: toIsoDate(r.issue_date),
         dueDate: toIsoDate(r.due_date),
@@ -643,15 +1011,42 @@ export class FinanceService implements DashboardWidgetProviderContract {
       categoryId: string;
       bankAccountId?: string | null;
       amount: string;
+      currency?: string;
       issueDate: string;
       dueDate: string;
     },
   ) {
-    assertPermission(ctx, 'finance.receivables.create');
-    const amount = Money.fromDecimal(input.amount);
+    assertContextualPermission(ctx, {
+      permission: 'finance.receivables.create',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
+    const currency = (input.currency ?? 'BRL').toUpperCase();
+    const amount = Money.fromDecimal(input.amount, currency);
     if (!amount.isPositive()) throw new ValidationError('Valor da conta a receber deve ser positivo');
 
     return this.db.withTenant(ctx.tenantId, async (tx) => {
+      const catCheck = await tx.query(
+        `SELECT id FROM finance.financial_categories WHERE id = $1 AND tenant_id = $2 AND company_id = $3`,
+        [input.categoryId, ctx.tenantId, input.companyId],
+      );
+      if (catCheck.rows.length === 0) {
+        throw new ValidationError('Categoria financeira não pertence à empresa selecionada');
+      }
+
+      if (input.bankAccountId) {
+        const accCheck = await tx.query<{ currency: string }>(
+          `SELECT currency FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2 AND company_id = $3`,
+          [input.bankAccountId, ctx.tenantId, input.companyId],
+        );
+        if (!accCheck.rows[0]) {
+          throw new ValidationError('Conta bancária não pertence à empresa selecionada');
+        }
+        if (accCheck.rows[0].currency !== currency) {
+          throw new ValidationError('Moeda da conta bancária diverge da moeda da conta a receber');
+        }
+      }
+
       const documentNumber = await this.sequences.nextNumber(tx, {
         tenantId: ctx.tenantId,
         companyId: input.companyId,
@@ -664,7 +1059,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
         `INSERT INTO finance.receivables (
           id, tenant_id, company_id, document_number, description, customer_name,
           category_id, bank_account_id, amount, received_amount, currency, issue_date, due_date, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, 'BRL', $10, $11, 'OPEN')`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, 'OPEN')`,
         [
           id,
           ctx.tenantId,
@@ -675,6 +1070,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
           input.categoryId,
           input.bankAccountId ?? null,
           amount.toDecimalString(),
+          currency,
           input.issueDate,
           input.dueDate,
         ],
@@ -685,9 +1081,9 @@ export class FinanceService implements DashboardWidgetProviderContract {
         action: 'finance.receivable.created',
         entityType: 'Receivable',
         entityId: id,
-        afterState: { documentNumber, amount: amount.toDecimalString() },
+        afterState: { documentNumber, amount: amount.toDecimalString(), currency },
       });
-      return { id, documentNumber, amount: amount.toDecimalString(), status: 'OPEN' as const };
+      return { id, documentNumber, amount: amount.toDecimalString(), currency, status: 'OPEN' as const };
     });
   }
 
@@ -696,86 +1092,147 @@ export class FinanceService implements DashboardWidgetProviderContract {
     receivableId: string,
     input: { bankAccountId: string; receivedAmount?: string },
   ) {
-    assertPermission(ctx, 'finance.receivables.receive');
     return this.db.withTenant(ctx.tenantId, async (tx) => {
-      const res = await tx.query<{
-        company_id: string;
-        document_number: string;
-        description: string;
-        category_id: string;
-        amount: string;
-        received_amount: string;
-        status: ReceivableStatus;
-      }>(
-        `SELECT company_id, document_number, description, category_id, amount::text, received_amount::text, status
-         FROM finance.receivables WHERE id = $1 AND tenant_id = $2`,
-        [receivableId, ctx.tenantId],
-      );
-      const row = res.rows[0];
-      if (!row) throw new NotFoundError('Conta a receber', receivableId);
-
-      const total = Money.fromDecimal(row.amount);
-      const already = Money.fromDecimal(row.received_amount);
-      const remaining = total.subtract(already);
-      const incoming = input.receivedAmount ? Money.fromDecimal(input.receivedAmount) : remaining;
-
-      if (!incoming.isPositive() || incoming.greaterThan(remaining)) {
-        throw new DomainRuleError('Valor de recebimento inválido ou superior ao saldo em aberto');
-      }
-
-      const nextReceived = already.add(incoming);
-      const nextStatus: ReceivableStatus = nextReceived.equals(total) ? 'PAID' : 'PARTIALLY_PAID';
-      assertReceivableTransition(row.status, nextStatus);
-
-      const accRes = await tx.query<{ current_balance: string }>(
-        `SELECT current_balance::text FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2`,
-        [input.bankAccountId, ctx.tenantId],
-      );
-      if (!accRes.rows[0]) throw new NotFoundError('Conta bancária', input.bankAccountId);
-
-      const nextBal = Money.fromDecimal(accRes.rows[0].current_balance).add(incoming);
-      await tx.query(
-        `UPDATE finance.bank_accounts SET current_balance = $3, version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND tenant_id = $2`,
-        [input.bankAccountId, ctx.tenantId, nextBal.toDecimalString()],
-      );
-
-      await tx.query(
-        `UPDATE finance.receivables
-         SET received_amount = $3, status = $4, bank_account_id = $5, received_at = NOW(), version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND tenant_id = $2`,
-        [receivableId, ctx.tenantId, nextReceived.toDecimalString(), nextStatus, input.bankAccountId],
-      );
-
-      await tx.query(
-        `INSERT INTO finance.ledger_entries (
-          id, tenant_id, company_id, bank_account_id, category_id, entry_type,
-          amount, balance_after, reference_type, reference_id, description
-        ) VALUES ($1, $2, $3, $4, $5, 'CREDIT', $6, $7, 'RECEIVABLE', $8, $9)`,
-        [
-          uuidv7(),
-          ctx.tenantId,
-          row.company_id,
-          input.bankAccountId,
-          row.category_id,
-          incoming.toDecimalString(),
-          nextBal.toDecimalString(),
-          receivableId,
-          `Recebimento ${row.document_number} — ${row.description}`,
-        ],
-      );
-
-      await this.audit.recordInTransaction(tx, {
+      return this.runIdempotent(
+        tx,
         ctx,
-        moduleId: 'finance',
-        action: 'finance.receivable.received',
-        entityType: 'Receivable',
-        entityId: receivableId,
-        beforeState: { status: row.status, receivedAmount: already.toDecimalString() },
-        afterState: { status: nextStatus, receivedAmount: nextReceived.toDecimalString() },
-      });
+        'finance.receivable.receive',
+        { receivableId, bankAccountId: input.bankAccountId, receivedAmount: input.receivedAmount ?? null },
+        async () => {
+          const res = await tx.query<{
+            company_id: string;
+            branch_id: string | null;
+            document_number: string;
+            description: string;
+            category_id: string;
+            amount: string;
+            received_amount: string;
+            currency: string;
+            status: ReceivableStatus;
+            version: number;
+          }>(
+            `SELECT company_id, branch_id, document_number, description, category_id,
+                    amount::text, received_amount::text, currency, status, version
+             FROM finance.receivables WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [receivableId, ctx.tenantId],
+          );
+          const row = res.rows[0];
+          if (!row) throw new NotFoundError('Conta a receber', receivableId);
 
-      return { id: receivableId, status: nextStatus, receivedAmount: nextReceived.toDecimalString(), balanceAfter: nextBal.toDecimalString() };
+          assertContextualPermission(ctx, {
+            permission: 'finance.receivables.receive',
+            companyId: row.company_id,
+            branchId: row.branch_id ?? undefined,
+          });
+
+          const total = Money.fromDecimal(row.amount, row.currency);
+          const already = Money.fromDecimal(row.received_amount, row.currency);
+          const remaining = total.subtract(already);
+          const incoming = input.receivedAmount
+            ? Money.fromDecimal(input.receivedAmount, row.currency)
+            : remaining;
+
+          if (!incoming.isPositive() || incoming.greaterThan(remaining)) {
+            throw new DomainRuleError('Valor de recebimento inválido ou superior ao saldo em aberto');
+          }
+
+          const nextReceived = already.add(incoming);
+          const nextStatus: ReceivableStatus = nextReceived.equals(total) ? 'PAID' : 'PARTIALLY_PAID';
+          assertReceivableTransition(row.status, nextStatus);
+
+          const accRes = await tx.query<{
+            company_id: string;
+            currency: string;
+            is_active: boolean;
+            current_balance: string;
+            version: number;
+          }>(
+            `SELECT company_id, currency, is_active, current_balance::text, version
+             FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [input.bankAccountId, ctx.tenantId],
+          );
+          const acc = accRes.rows[0];
+          if (!acc) throw new NotFoundError('Conta bancária', input.bankAccountId);
+          if (!acc.is_active) {
+            throw new DomainRuleError('Conta bancária selecionada encontra-se inativa');
+          }
+          if (acc.company_id !== row.company_id) {
+            throw new ValidationError('Conta bancária não pertence à mesma empresa do título a receber');
+          }
+          if (acc.currency !== row.currency) {
+            throw new ValidationError(
+              `Moeda da conta bancária (${acc.currency}) diverge da moeda do título (${row.currency})`,
+            );
+          }
+
+          const balUpd = await tx.query<{ current_balance: string }>(
+            `UPDATE finance.bank_accounts
+             SET current_balance = current_balance + $3::numeric,
+                 version = version + 1,
+                 updated_at = NOW()
+             WHERE id = $1 AND tenant_id = $2 AND version = $4
+             RETURNING current_balance::text`,
+            [input.bankAccountId, ctx.tenantId, incoming.toDecimalString(), acc.version],
+          );
+          if (balUpd.rows.length !== 1) {
+            throw new ConflictError('Conflito concorrente ao creditar conta bancária');
+          }
+          const nextBal = Money.fromDecimal(balUpd.rows[0]!.current_balance, acc.currency);
+
+          const recUpd = await tx.query(
+            `UPDATE finance.receivables
+             SET received_amount = $3, status = $4, bank_account_id = $5, received_at = NOW(),
+                 version = version + 1, updated_at = NOW()
+             WHERE id = $1 AND tenant_id = $2 AND version = $6`,
+            [
+              receivableId,
+              ctx.tenantId,
+              nextReceived.toDecimalString(),
+              nextStatus,
+              input.bankAccountId,
+              row.version,
+            ],
+          );
+          if (recUpd.rowCount !== 1) {
+            throw new ConflictError('Conflito concorrente ao baixar conta a receber');
+          }
+
+          await tx.query(
+            `INSERT INTO finance.ledger_entries (
+              id, tenant_id, company_id, bank_account_id, category_id, entry_type,
+              amount, balance_after, reference_type, reference_id, description
+            ) VALUES ($1, $2, $3, $4, $5, 'CREDIT', $6, $7, 'RECEIVABLE', $8, $9)`,
+            [
+              uuidv7(),
+              ctx.tenantId,
+              row.company_id,
+              input.bankAccountId,
+              row.category_id,
+              incoming.toDecimalString(),
+              nextBal.toDecimalString(),
+              receivableId,
+              `Recebimento ${row.document_number} — ${row.description}`,
+            ],
+          );
+
+          await this.audit.recordInTransaction(tx, {
+            ctx,
+            moduleId: 'finance',
+            action: 'finance.receivable.received',
+            entityType: 'Receivable',
+            entityId: receivableId,
+            beforeState: { status: row.status, receivedAmount: already.toDecimalString() },
+            afterState: { status: nextStatus, receivedAmount: nextReceived.toDecimalString() },
+          });
+
+          return {
+            id: receivableId,
+            status: nextStatus,
+            receivedAmount: nextReceived.toDecimalString(),
+            balanceAfter: nextBal.toDecimalString(),
+          };
+        },
+      );
     });
   }
 
@@ -783,56 +1240,137 @@ export class FinanceService implements DashboardWidgetProviderContract {
     ctx: ExecutionContext,
     input: { companyId: string; fromAccountId: string; toAccountId: string; amount: string; description: string },
   ) {
-    assertPermission(ctx, 'finance.accounts.manage');
+    assertContextualPermission(ctx, {
+      permission: 'finance.accounts.manage',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
     if (input.fromAccountId === input.toAccountId) {
       throw new ValidationError('Conta de origem e destino devem ser distintas');
     }
-    const amount = Money.fromDecimal(input.amount);
-    if (!amount.isPositive()) throw new ValidationError('Valor de transferência deve ser positivo');
+    const amountRaw = Money.fromDecimal(input.amount);
+    if (!amountRaw.isPositive()) throw new ValidationError('Valor de transferência deve ser positivo');
 
     return this.db.withTenant(ctx.tenantId, async (tx) => {
-      const [fromRes, toRes] = await Promise.all([
-        tx.query<{ current_balance: string }>(`SELECT current_balance::text FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2`, [input.fromAccountId, ctx.tenantId]),
-        tx.query<{ current_balance: string }>(`SELECT current_balance::text FROM finance.bank_accounts WHERE id = $1 AND tenant_id = $2`, [input.toAccountId, ctx.tenantId]),
-      ]);
-      if (!fromRes.rows[0] || !toRes.rows[0]) {
-        throw new NotFoundError('Conta bancária');
-      }
+      return this.runIdempotent(tx, ctx, 'finance.transfer.create', input, async () => {
+        // Canonical lock ordering by account id eliminates AB/BA deadlocks under concurrent transfers
+        const lockedRes = await tx.query<{
+          id: string;
+          company_id: string;
+          currency: string;
+          is_active: boolean;
+          current_balance: string;
+          version: number;
+        }>(
+          `SELECT id, company_id, currency, is_active, current_balance::text, version
+           FROM finance.bank_accounts
+           WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [ctx.tenantId, [input.fromAccountId, input.toAccountId]],
+        );
 
-      const fromNext = Money.fromDecimal(fromRes.rows[0].current_balance).subtract(amount);
-      const toNext = Money.fromDecimal(toRes.rows[0].current_balance).add(amount);
-      const transferId = uuidv7();
+        const fromAcc = lockedRes.rows.find((r) => r.id === input.fromAccountId);
+        const toAcc = lockedRes.rows.find((r) => r.id === input.toAccountId);
+        if (!fromAcc || !toAcc) {
+          throw new NotFoundError('Conta bancária');
+        }
+        if (!fromAcc.is_active || !toAcc.is_active) {
+          throw new DomainRuleError('Ambas as contas bancárias devem estar ativas para transferência');
+        }
+        if (fromAcc.company_id !== input.companyId || toAcc.company_id !== input.companyId) {
+          throw new ValidationError('Transferência bancária exige contas pertencentes à mesma empresa');
+        }
+        if (fromAcc.currency !== toAcc.currency) {
+          throw new ValidationError(
+            `Transferência entre moedas distintas não suportada (${fromAcc.currency} → ${toAcc.currency})`,
+          );
+        }
 
-      await tx.query(`UPDATE finance.bank_accounts SET current_balance = $3, updated_at = NOW() WHERE id = $1 AND tenant_id = $2`, [input.fromAccountId, ctx.tenantId, fromNext.toDecimalString()]);
-      await tx.query(`UPDATE finance.bank_accounts SET current_balance = $3, updated_at = NOW() WHERE id = $1 AND tenant_id = $2`, [input.toAccountId, ctx.tenantId, toNext.toDecimalString()]);
+        const amount = Money.fromDecimal(input.amount, fromAcc.currency);
+        const transferId = uuidv7();
 
-      await tx.query(
-        `INSERT INTO finance.bank_transfers (id, tenant_id, company_id, from_account_id, to_account_id, amount, description, executed_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [transferId, ctx.tenantId, input.companyId, input.fromAccountId, input.toAccountId, amount.toDecimalString(), input.description, ctx.actorUserId],
-      );
+        const fromUpd = await tx.query<{ current_balance: string }>(
+          `UPDATE finance.bank_accounts
+           SET current_balance = current_balance - $3::numeric, version = version + 1, updated_at = NOW()
+           WHERE id = $1 AND tenant_id = $2 AND version = $4
+           RETURNING current_balance::text`,
+          [input.fromAccountId, ctx.tenantId, amount.toDecimalString(), fromAcc.version],
+        );
+        const toUpd = await tx.query<{ current_balance: string }>(
+          `UPDATE finance.bank_accounts
+           SET current_balance = current_balance + $3::numeric, version = version + 1, updated_at = NOW()
+           WHERE id = $1 AND tenant_id = $2 AND version = $4
+           RETURNING current_balance::text`,
+          [input.toAccountId, ctx.tenantId, amount.toDecimalString(), toAcc.version],
+        );
 
-      await tx.query(
-        `INSERT INTO finance.ledger_entries (id, tenant_id, company_id, bank_account_id, entry_type, amount, balance_after, reference_type, reference_id, description)
-         VALUES ($1, $2, $3, $4, 'TRANSFER_OUT', $5, $6, 'TRANSFER', $7, $8)`,
-        [uuidv7(), ctx.tenantId, input.companyId, input.fromAccountId, amount.negate().toDecimalString(), fromNext.toDecimalString(), transferId, input.description],
-      );
-      await tx.query(
-        `INSERT INTO finance.ledger_entries (id, tenant_id, company_id, bank_account_id, entry_type, amount, balance_after, reference_type, reference_id, description)
-         VALUES ($1, $2, $3, $4, 'TRANSFER_IN', $5, $6, 'TRANSFER', $7, $8)`,
-        [uuidv7(), ctx.tenantId, input.companyId, input.toAccountId, amount.toDecimalString(), toNext.toDecimalString(), transferId, input.description],
-      );
+        if (fromUpd.rows.length !== 1 || toUpd.rows.length !== 1) {
+          throw new ConflictError('Conflito concorrente ao efetuar transferência entre contas');
+        }
 
-      await this.audit.recordInTransaction(tx, {
-        ctx,
-        moduleId: 'finance',
-        action: 'finance.transfer.executed',
-        entityType: 'BankTransfer',
-        entityId: transferId,
-        afterState: { ...input, amount: amount.toDecimalString() },
+        const fromNext = Money.fromDecimal(fromUpd.rows[0]!.current_balance, fromAcc.currency);
+        const toNext = Money.fromDecimal(toUpd.rows[0]!.current_balance, toAcc.currency);
+
+        await tx.query(
+          `INSERT INTO finance.bank_transfers (id, tenant_id, company_id, from_account_id, to_account_id, amount, description, executed_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            transferId,
+            ctx.tenantId,
+            input.companyId,
+            input.fromAccountId,
+            input.toAccountId,
+            amount.toDecimalString(),
+            input.description,
+            ctx.actorUserId,
+          ],
+        );
+
+        await tx.query(
+          `INSERT INTO finance.ledger_entries (id, tenant_id, company_id, bank_account_id, entry_type, amount, balance_after, reference_type, reference_id, description)
+           VALUES ($1, $2, $3, $4, 'TRANSFER_OUT', $5, $6, 'TRANSFER', $7, $8)`,
+          [
+            uuidv7(),
+            ctx.tenantId,
+            input.companyId,
+            input.fromAccountId,
+            amount.negate().toDecimalString(),
+            fromNext.toDecimalString(),
+            transferId,
+            input.description,
+          ],
+        );
+        await tx.query(
+          `INSERT INTO finance.ledger_entries (id, tenant_id, company_id, bank_account_id, entry_type, amount, balance_after, reference_type, reference_id, description)
+           VALUES ($1, $2, $3, $4, 'TRANSFER_IN', $5, $6, 'TRANSFER', $7, $8)`,
+          [
+            uuidv7(),
+            ctx.tenantId,
+            input.companyId,
+            input.toAccountId,
+            amount.toDecimalString(),
+            toNext.toDecimalString(),
+            transferId,
+            input.description,
+          ],
+        );
+
+        await this.audit.recordInTransaction(tx, {
+          ctx,
+          moduleId: 'finance',
+          action: 'finance.transfer.executed',
+          entityType: 'BankTransfer',
+          entityId: transferId,
+          afterState: { ...input, amount: amount.toDecimalString() },
+        });
+
+        return {
+          id: transferId,
+          fromBalanceAfter: fromNext.toDecimalString(),
+          toBalanceAfter: toNext.toDecimalString(),
+        };
       });
-
-      return { id: transferId, fromBalanceAfter: fromNext.toDecimalString(), toBalanceAfter: toNext.toDecimalString() };
     });
   }
 
@@ -914,7 +1452,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
   }
 
   /**
-   * Scenario B — Controlled Historical Integration Step 1 & 2 (Preview + Duplicate Detection):
+   * Scenario B — Controlled Historical Integration Step 1 & 2 (Preview + Duplicate & Reversal Detection):
    * Calls HR strictly through its public capability contract `hr-historical-export`.
    */
   async previewHrHistoricalIntegration(
@@ -930,7 +1468,12 @@ export class FinanceService implements DashboardWidgetProviderContract {
     totalEligibleAmount: string;
     items: HistoricalIntegrationPreviewItem[];
   }> {
-    assertPermission(ctx, 'finance.integrations.manage');
+    assertContextualPermission(ctx, {
+      permission: 'finance.integrations.manage',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
+
     const hrContract = await this.capabilities.resolve<HrHistoricalExportContract>(
       ctx.tenantId,
       CAPABILITIES.HR_HISTORICAL_EXPORT,
@@ -950,13 +1493,22 @@ export class FinanceService implements DashboardWidgetProviderContract {
     }
 
     const payrolls = await hrContract.listApprovedPayrollsForPeriod(ctx, input);
-    const existingRefs = await this.db.withTenant(ctx.tenantId, async (tx) => {
-      const res = await tx.query<{ external_reference: string }>(
-        `SELECT external_reference FROM finance.payables
-         WHERE tenant_id = $1 AND external_reference LIKE 'hr:payroll:%' AND status NOT IN ('CANCELLED', 'REVERSED')`,
-        [ctx.tenantId],
+    const { activeRefs, reversedRefs } = await this.db.withTenant(ctx.tenantId, async (tx) => {
+      const res = await tx.query<{ external_reference: string; status: string }>(
+        `SELECT external_reference, status FROM finance.payables
+         WHERE tenant_id = $1 AND company_id = $2 AND external_reference LIKE 'hr:payroll:%'`,
+        [ctx.tenantId, input.companyId],
       );
-      return new Set(res.rows.map((r) => r.external_reference));
+      const active = new Set<string>();
+      const reversed = new Set<string>();
+      for (const r of res.rows) {
+        if (r.status === 'REVERSED') {
+          reversed.add(r.external_reference);
+        } else if (r.status !== 'CANCELLED') {
+          active.add(r.external_reference);
+        }
+      }
+      return { activeRefs: active, reversedRefs: reversed };
     });
 
     let eligibleCount = 0;
@@ -971,7 +1523,7 @@ export class FinanceService implements DashboardWidgetProviderContract {
       const total = net.add(charges);
       const extRef = `hr:payroll:${p.payrollRunId}`;
 
-      if (existingRefs.has(extRef)) {
+      if (activeRefs.has(extRef)) {
         duplicateCount += 1;
         items.push({
           payrollRunId: p.payrollRunId,
@@ -983,6 +1535,32 @@ export class FinanceService implements DashboardWidgetProviderContract {
           totalObligationAmount: total.toDecimalString(),
           status: 'DUPLICATE',
           reason: 'Obrigação financeira já importada anteriormente para esta folha',
+        });
+      } else if (reversedRefs.has(extRef)) {
+        inconsistentCount += 1;
+        items.push({
+          payrollRunId: p.payrollRunId,
+          referenceMonth: p.referenceMonth,
+          dueDate: p.dueDate,
+          employeeCount: p.employeeCount,
+          totalNetAmount: net.toDecimalString(),
+          totalEmployerChargesAmount: charges.toDecimalString(),
+          totalObligationAmount: total.toDecimalString(),
+          status: 'INCONSISTENT',
+          reason: 'Título financeiro anterior para esta folha foi estornado; revise a conciliação antes de reimportar',
+        });
+      } else if (p.status === 'SETTLED') {
+        inconsistentCount += 1;
+        items.push({
+          payrollRunId: p.payrollRunId,
+          referenceMonth: p.referenceMonth,
+          dueDate: p.dueDate,
+          employeeCount: p.employeeCount,
+          totalNetAmount: net.toDecimalString(),
+          totalEmployerChargesAmount: charges.toDecimalString(),
+          totalObligationAmount: total.toDecimalString(),
+          status: 'INCONSISTENT',
+          reason: 'Folha consta como SETTLED no RH sem título financeiro correspondente ativo',
         });
       } else if (!total.isPositive()) {
         inconsistentCount += 1;
@@ -1039,7 +1617,11 @@ export class FinanceService implements DashboardWidgetProviderContract {
       bankAccountId?: string | null;
     },
   ) {
-    assertPermission(ctx, 'finance.integrations.manage');
+    assertContextualPermission(ctx, {
+      permission: 'finance.integrations.manage',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
     const preview = await this.previewHrHistoricalIntegration(ctx, {
       companyId: input.companyId,
       startMonth: input.startMonth,
@@ -1057,6 +1639,14 @@ export class FinanceService implements DashboardWidgetProviderContract {
     let skippedDuplicates = 0;
 
     await this.db.withTenant(ctx.tenantId, async (tx) => {
+      const catCheck = await tx.query(
+        `SELECT id FROM finance.financial_categories WHERE id = $1 AND tenant_id = $2 AND company_id = $3`,
+        [input.categoryId, ctx.tenantId, input.companyId],
+      );
+      if (catCheck.rows.length === 0) {
+        throw new ValidationError('Categoria financeira selecionada não pertence à empresa');
+      }
+
       for (const item of preview.items) {
         if (allowedIds && !allowedIds.has(item.payrollRunId)) continue;
 
@@ -1158,7 +1748,11 @@ export class FinanceService implements DashboardWidgetProviderContract {
   }
 
   async listHistoricalReconciliations(ctx: ExecutionContext, companyId: string) {
-    assertPermission(ctx, 'finance.integrations.manage');
+    assertContextualPermission(ctx, {
+      permission: 'finance.integrations.manage',
+      companyId,
+      branchId: ctx.branchId,
+    });
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       const res = await tx.query(
         `SELECT id, source_module, target_module, period_start, period_end, status,
@@ -1184,7 +1778,11 @@ export class FinanceService implements DashboardWidgetProviderContract {
   }
 
   async getCashFlow(ctx: ExecutionContext, companyId: string, months = 6) {
-    assertPermission(ctx, 'finance.reports.read');
+    assertContextualPermission(ctx, {
+      permission: 'finance.reports.read',
+      companyId,
+      branchId: ctx.branchId,
+    });
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       const [recRes, payRes, balRes] = await Promise.all([
         tx.query<{ month_key: string; realized: string; projected: string }>(
@@ -1247,7 +1845,11 @@ export class FinanceService implements DashboardWidgetProviderContract {
   }
 
   async getManagerialDre(ctx: ExecutionContext, companyId: string, year?: number) {
-    assertPermission(ctx, 'finance.reports.read');
+    assertContextualPermission(ctx, {
+      permission: 'finance.reports.read',
+      companyId,
+      branchId: ctx.branchId,
+    });
     const targetYear = String(year ?? new Date().getFullYear());
 
     return this.db.withTenant(ctx.tenantId, async (tx) => {
@@ -1305,6 +1907,15 @@ export class FinanceService implements DashboardWidgetProviderContract {
     ctx: ExecutionContext,
     input: { companyId: string; periodMonths: number },
   ): Promise<DashboardWidgetDataPayload> {
+    const canReadReports = hasContextualPermission(ctx, {
+      permission: 'finance.reports.read',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
+    if (!canReadReports) {
+      return { metrics: [], charts: [], alerts: [] };
+    }
+
     const [cashFlow, dre, openSummary] = await Promise.all([
       this.getCashFlow(ctx, input.companyId, input.periodMonths),
       this.getManagerialDre(ctx, input.companyId),

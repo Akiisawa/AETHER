@@ -2,6 +2,7 @@ import { Body, Controller, Get, Inject, Param, Patch, Post, Put, Query, Req, Use
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { SignedLicenseSchema } from '@aether/authentication';
+import { getAuthorizedCompanyIds } from '@aether/authorization';
 import { AETHER_PLATFORM, type AetherPlatform } from '../platform.provider.js';
 import { AetherAuthGuard, RequirePermission, type AetherRequest } from '../security/guards.js';
 
@@ -38,6 +39,9 @@ const CreateUserSchema = z.object({
   fullName: z.string().min(2).max(200),
   password: z.string().min(10),
   roleIds: z.array(z.string().uuid()).min(1),
+  companyId: z.string().uuid().nullable().optional(),
+  branchId: z.string().uuid().nullable().optional(),
+  departmentId: z.string().uuid().nullable().optional(),
 });
 
 const CreateRoleSchema = z.object({
@@ -45,6 +49,7 @@ const CreateRoleSchema = z.object({
   name: z.string().min(2).max(120),
   description: z.string().optional(),
   permissions: z.array(z.string()),
+  approvalLimits: z.record(z.string()).optional(),
 });
 
 const CsvImportSchema = z.object({
@@ -66,7 +71,7 @@ export class CoreController {
   @Get('organization')
   @RequirePermission('core.organization.read')
   organization(@Req() req: AetherRequest) {
-    return this.platform.core.organization.getHierarchy(req.aetherCtx!.tenantId);
+    return this.platform.core.organization.getHierarchyForContext(req.aetherCtx!);
   }
 
   @Post('companies')
@@ -117,6 +122,12 @@ export class CoreController {
     return this.platform.core.identity.createRole(req.aetherCtx!, CreateRoleSchema.parse(body));
   }
 
+  @Get('sessions')
+  @RequirePermission('core.users.manage')
+  listTenantSessions(@Req() req: AetherRequest) {
+    return this.platform.core.identity.listTenantSessions(req.aetherCtx!);
+  }
+
   @Get('modules')
   @RequirePermission('core.modules.read')
   listModules(@Req() req: AetherRequest) {
@@ -141,11 +152,18 @@ export class CoreController {
   @RequirePermission('core.audit.read')
   auditLogs(
     @Req() req: AetherRequest,
+    @Query('companyId') companyId?: string,
     @Query('moduleId') moduleId?: string,
     @Query('action') action?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.platform.core.audit.query(req.aetherCtx!.tenantId, {
+    const ctx = req.aetherCtx!;
+    const explicitCompany = companyId ?? ctx.companyId ?? undefined;
+    const allowedCompanies = getAuthorizedCompanyIds(ctx, 'core.audit.read');
+
+    return this.platform.core.audit.query(ctx.tenantId, {
+      companyId: explicitCompany,
+      companyIds: !explicitCompany && allowedCompanies !== 'ALL' ? allowedCompanies : undefined,
       moduleId,
       action,
       limit: limit ? Number(limit) : 50,
@@ -230,7 +248,7 @@ export class CoreController {
 
   @Patch('notifications/:id/read')
   async markRead(@Param('id') id: string, @Req() req: AetherRequest) {
-    await this.platform.core.shared.markNotificationRead(req.aetherCtx!.tenantId, id);
+    await this.platform.core.shared.markNotificationRead(req.aetherCtx!, id);
     return { read: true };
   }
 
@@ -242,8 +260,28 @@ export class CoreController {
 
   @Post('events/dispatch')
   @RequirePermission('core.modules.manage')
-  dispatchOutbox() {
-    return this.platform.core.eventBus.dispatchPending({ limit: 50, ignoreBackoff: true });
+  dispatchOutbox(@Req() req: AetherRequest) {
+    return this.platform.core.eventBus.dispatchPending({
+      tenantId: req.aetherCtx!.tenantId,
+      limit: 50,
+      ignoreBackoff: true,
+    });
+  }
+
+  @Get('events/dlq')
+  @RequirePermission('core.modules.read')
+  listDeadLetters(@Req() req: AetherRequest, @Query('limit') limit?: string) {
+    return this.platform.core.eventBus.listDeadLetters(
+      req.aetherCtx!.tenantId,
+      limit ? Number(limit) : 50,
+    );
+  }
+
+  @Post('events/dlq/:id/replay')
+  @RequirePermission('core.modules.manage')
+  async replayDeadLetter(@Param('id') id: string, @Req() req: AetherRequest) {
+    await this.platform.core.eventBus.replayDeadLetter(req.aetherCtx!.tenantId, id);
+    return { replayed: true, id };
   }
 
   @Post('imports/preview')

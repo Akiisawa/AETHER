@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
@@ -9,6 +20,17 @@ import { ValidationError } from '@aether/validation';
 import type { AetherDatabaseConfig, SqlClient, SqlQueryResult } from './types.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    return code === 'EPERM';
+  }
+}
 
 function resolveWorkspaceRoot(): string {
   let dir = process.cwd();
@@ -75,6 +97,8 @@ export class AetherDatabase {
   private readonly logger = new AetherLogger('aether-database');
   private pgPool: Pool | null = null;
   private pglite: PGlite | null = null;
+  private pgliteLockFd: number | null = null;
+  private pgliteLockPath: string | null = null;
   private pgliteQueue: Promise<unknown> = Promise.resolve();
   private initialized = false;
 
@@ -112,11 +136,52 @@ export class AetherDatabase {
       const dir = this.config.pgliteDataDir;
       if (dir && dir !== 'memory://') {
         mkdirSync(dir, { recursive: true });
-        this.pglite = new PGlite(dir);
+        this.acquirePgliteLock(dir);
+        // Recover cleanly if a previous local dev session exited abruptly on Windows leaving postmaster.pid
+        const pidFile = join(dir, 'postmaster.pid');
+        if (existsSync(pidFile)) {
+          try {
+            rmSync(pidFile, { force: true });
+            this.logger.warn('Removed stale PGlite postmaster.pid left by an interrupted local dev process', {
+              pidFile,
+            });
+          } catch {
+            // If another process holds an OS lock on the file, PGlite will surface the error
+          }
+        }
+        try {
+          this.pglite = new PGlite(dir);
+          await this.pglite.waitReady;
+        } catch (err) {
+          const autoRecover = process.env.AETHER_PGLITE_AUTO_RECOVER !== 'false';
+          if (!autoRecover) {
+            this.releasePgliteLock();
+            throw err;
+          }
+          const backupDir = `${dir}.corrupted-${Date.now()}`;
+          this.logger.warn(
+            'Corrupted local PGlite data directory detected (e.g. abrupt shutdown or concurrent mount). Backing up and reinitializing a clean local dev database.',
+            {
+              dir,
+              backupDir,
+              error: err instanceof Error ? err.message : String(err),
+            },
+          );
+          this.pglite = null;
+          renameSync(dir, backupDir);
+          mkdirSync(dir, { recursive: true });
+          try {
+            this.pglite = new PGlite(dir);
+            await this.pglite.waitReady;
+          } catch (retryErr) {
+            this.releasePgliteLock();
+            throw retryErr;
+          }
+        }
       } else {
         this.pglite = new PGlite();
+        await this.pglite.waitReady;
       }
-      await this.pglite.waitReady;
     }
 
     this.initialized = true;
@@ -139,6 +204,9 @@ export class AetherDatabase {
     const appliedNow: string[] = [];
 
     await this.withSystem(async (tx) => {
+      // Serialize concurrent API / Worker startup migrations across PostgreSQL sessions
+      await tx.query(`SELECT pg_advisory_xact_lock(724910421)`);
+
       await tx.exec(`
         CREATE SCHEMA IF NOT EXISTS core;
         CREATE TABLE IF NOT EXISTS core.schema_migrations (
@@ -273,15 +341,94 @@ export class AetherDatabase {
     }
   }
 
+  private acquirePgliteLock(dir: string): void {
+    // Keep the lock file adjacent to `dir` (never inside `dir`) so PGlite sees an empty data directory on first initdb.
+    const normalizedDir = dir.replace(/[\\/]+$/, '');
+    const lockPath = `${normalizedDir}.lock`;
+    mkdirSync(dirname(lockPath), { recursive: true });
+    if (existsSync(lockPath)) {
+      let existingPid: number | null = null;
+      try {
+        const parsed = JSON.parse(readFileSync(lockPath, 'utf8')) as { pid?: number };
+        if (typeof parsed.pid === 'number') existingPid = parsed.pid;
+      } catch {
+        // Malformed lock file; check OS lock via rmSync below
+      }
+      if (existingPid && existingPid !== process.pid && isPidAlive(existingPid)) {
+        throw new Error(
+          `Outro processo AETHER (PID ${existingPid}) já está usando o banco local PGlite em ${dir}. Encerre a instância anterior ou configure AETHER_DB_DRIVER=postgres.`,
+        );
+      }
+      try {
+        rmSync(lockPath, { force: true });
+      } catch {
+        throw new Error(
+          `O banco local PGlite em ${dir} está em uso por outro processo ativo. Encerre a instância anterior ou configure AETHER_DB_DRIVER=postgres.`,
+        );
+      }
+    } else if (existsSync(join(dir, 'postmaster.pid'))) {
+      const socketLock = join(dir, '.s.PGSQL.5432.lock.out');
+      if (existsSync(socketLock)) {
+        try {
+          const ageMs = Date.now() - statSync(socketLock).mtimeMs;
+          if (ageMs < 10_000) {
+            throw new Error(
+              `O banco local PGlite em ${dir} aparenta estar ativo em outro processo (atividade há ${Math.max(0, Math.round(ageMs / 1000))}s). Encerre a instância anterior ou configure AETHER_DB_DRIVER=postgres.`,
+            );
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message.includes('aparenta estar ativo')) {
+            throw err;
+          }
+        }
+      }
+    }
+
+    try {
+      const fd = openSync(lockPath, 'wx');
+      writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+      this.pgliteLockFd = fd;
+      this.pgliteLockPath = lockPath;
+    } catch {
+      throw new Error(
+        `Não foi possível adquirir trava exclusiva no banco local PGlite em ${dir} (outro processo já está utilizando o diretório).`,
+      );
+    }
+  }
+
+  private releasePgliteLock(): void {
+    if (this.pgliteLockFd !== null) {
+      try {
+        closeSync(this.pgliteLockFd);
+      } catch {
+        // ignore close error
+      }
+      this.pgliteLockFd = null;
+    }
+    if (this.pgliteLockPath) {
+      try {
+        rmSync(this.pgliteLockPath, { force: true });
+      } catch {
+        // ignore cleanup error
+      }
+      this.pgliteLockPath = null;
+    }
+  }
+
   async close(): Promise<void> {
     if (this.pgPool) {
-      await this.pgPool.end();
+      const pool = this.pgPool;
       this.pgPool = null;
+      await pool.end();
     }
     if (this.pglite) {
-      await this.pglite.close();
+      const db = this.pglite;
       this.pglite = null;
+      await this.enqueuePglite(async () => {
+        await db.close();
+      });
     }
+    this.releasePgliteLock();
     this.initialized = false;
   }
 }

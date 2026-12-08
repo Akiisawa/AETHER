@@ -1,3 +1,4 @@
+export * from './security-policy.js';
 export * from './audit.service.js';
 export * from './license.service.js';
 export * from './module-engine.service.js';

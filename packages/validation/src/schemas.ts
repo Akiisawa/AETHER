@@ -31,6 +31,14 @@ export const PaginationQuerySchema = z.object({
 
 export type PaginationQuery = z.infer<typeof PaginationQuerySchema>;
 
+export interface ExecutionGrant {
+  permissionCode: string;
+  companyId?: string | null;
+  branchId?: string | null;
+  departmentId?: string | null;
+  maxApprovalAmount?: string | null;
+}
+
 export interface ExecutionContext {
   tenantId: string;
   companyId?: string | null;
@@ -39,6 +47,8 @@ export interface ExecutionContext {
   actorEmail?: string;
   correlationId: string;
   permissions: string[];
+  grants?: ExecutionGrant[];
+  idempotencyKey?: string;
   ipAddress?: string;
   userAgent?: string;
   deploymentMode?: 'CLOUD' | 'ON_PREMISE' | 'PRIVATE_CLOUD';

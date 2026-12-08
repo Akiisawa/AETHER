@@ -1,3 +1,4 @@
+import { assertContextualPermission } from '@aether/authorization';
 import type { AetherDatabase, SqlClient } from '@aether/database';
 import type { DocumentSequencePort } from '@aether/module-sdk';
 import { ConflictError, NotFoundError, uuidv7, type ExecutionContext } from '@aether/validation';
@@ -105,10 +106,47 @@ export class OrganizationService {
     });
   }
 
+  /**
+   * Returns organization hierarchy filtered strictly to the companies and branches
+   * authorized by the caller's contextual grants.
+   */
+  async getHierarchyForContext(ctx: ExecutionContext) {
+    const full = await this.getHierarchy(ctx.tenantId);
+    if (!ctx.grants) {
+      return full;
+    }
+
+    // Tenant-wide grants (companyId == null) see all companies in the tenant
+    const hasTenantWideGrant = ctx.grants.some((g) => !g.companyId);
+    if (hasTenantWideGrant) {
+      return full;
+    }
+
+    const companySet = new Set(ctx.grants.map((g) => g.companyId).filter((id): id is string => Boolean(id)));
+    const companies = full.companies.filter((c) => companySet.has(c.id));
+    const branches = full.branches.filter((b) => {
+      if (!companySet.has(b.companyId)) return false;
+      const grantsForCompany = ctx.grants!.filter((g) => g.companyId === b.companyId);
+      if (grantsForCompany.some((g) => !g.branchId)) return true;
+      return grantsForCompany.some((g) => g.branchId === b.id);
+    });
+    const departments = full.departments.filter((d) => companySet.has(d.companyId));
+    const costCenters = full.costCenters.filter((cc) => companySet.has(cc.companyId));
+
+    return {
+      ...full,
+      companies,
+      branches,
+      departments,
+      costCenters,
+    };
+  }
+
   async createCompany(
     ctx: ExecutionContext,
     input: { code: string; legalName: string; tradeName: string; taxId: string; businessGroupId?: string | null },
   ) {
+    assertContextualPermission(ctx, { permission: 'core.organization.manage' });
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       const dup = await tx.query(
@@ -149,6 +187,10 @@ export class OrganizationService {
     ctx: ExecutionContext,
     input: { companyId: string; code: string; name: string; city?: string; state?: string; isHeadquarters?: boolean },
   ) {
+    assertContextualPermission(ctx, {
+      permission: 'core.organization.manage',
+      companyId: input.companyId,
+    });
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
@@ -181,6 +223,10 @@ export class OrganizationService {
     ctx: ExecutionContext,
     input: { companyId: string; code: string; name: string; parentDepartmentId?: string | null },
   ) {
+    assertContextualPermission(ctx, {
+      permission: 'core.organization.manage',
+      companyId: input.companyId,
+    });
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
@@ -204,6 +250,10 @@ export class OrganizationService {
     ctx: ExecutionContext,
     input: { companyId: string; code: string; name: string; departmentId?: string | null },
   ) {
+    assertContextualPermission(ctx, {
+      permission: 'core.organization.manage',
+      companyId: input.companyId,
+    });
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(

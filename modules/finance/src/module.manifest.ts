@@ -16,7 +16,11 @@ export const FinanceManifest: ModuleManifest = validateModuleManifest({
   provides: [CAPABILITIES.ACCOUNTS_PAYABLE, CAPABILITIES.ACCOUNTS_RECEIVABLE],
   consumes: [CAPABILITIES.HR_HISTORICAL_EXPORT, CAPABILITIES.FINANCIAL_COST_CENTERS],
   events: {
-    publishes: [EVENT_TYPES.FINANCE_PAYABLE_APPROVED_V1, EVENT_TYPES.FINANCE_PAYMENT_COMPLETED_V1],
+    publishes: [
+      EVENT_TYPES.FINANCE_PAYABLE_APPROVED_V1,
+      EVENT_TYPES.FINANCE_PAYMENT_COMPLETED_V1,
+      EVENT_TYPES.FINANCE_PAYMENT_REVERSED_V1,
+    ],
     subscribes: [EVENT_TYPES.HR_PAYROLL_APPROVED_V1],
   },
   permissions: [...FinancePermissions],
@@ -82,6 +86,15 @@ export const FinanceManifest: ModuleManifest = validateModuleManifest({
       defaultSize: 'lg',
       requiredPermission: 'finance.reports.read',
       definition: 'Agrupamento mensal de recebimentos e pagamentos efetivos/projetados.',
+    },
+    {
+      id: 'fin-dre-composition',
+      title: 'Composição de Despesas (DRE)',
+      description: 'Distribuição das despesas liquidadas por categoria financeira.',
+      kind: 'chart',
+      defaultSize: 'md',
+      requiredPermission: 'finance.reports.read',
+      definition: 'Participação percentual de cada categoria de despesa no DRE gerencial.',
     },
   ],
   migrations: [],

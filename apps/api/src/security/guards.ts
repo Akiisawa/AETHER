@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { hasPermission } from '@aether/authorization';
+import { getAuthorizedBranchIds, hasContextualPermission, hasPermission } from '@aether/authorization';
 import {
   ForbiddenError,
   UnauthorizedError,
@@ -28,6 +28,12 @@ export interface AetherRequest extends Request {
   correlationId?: string;
 }
 
+function readOptionalString(val: unknown): string | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 @Injectable()
 export class AetherAuthGuard implements CanActivate {
   constructor(
@@ -46,8 +52,8 @@ export class AetherAuthGuard implements CanActivate {
     const claims = this.platform.core.identity.verifyAccessToken(token);
 
     // Prevent Tenant Spoofing via header manipulation (Scenario G)
-    const headerTenant = req.headers['x-tenant-id'];
-    if (typeof headerTenant === 'string' && headerTenant.trim() && headerTenant.trim() !== claims.tenantId) {
+    const headerTenant = readOptionalString(req.headers['x-tenant-id']);
+    if (headerTenant && headerTenant !== claims.tenantId) {
       throw new ForbiddenError('Violação de isolamento multi-tenant: X-Tenant-Id divergente da sessão autenticada');
     }
 
@@ -56,21 +62,57 @@ export class AetherAuthGuard implements CanActivate {
       throw new UnauthorizedError('Sessão revogada ou expirada');
     }
 
-    const permissions = await this.platform.core.identity.getUserPermissions(claims.tenantId, claims.sub);
-    const companyHeader = typeof req.headers['x-company-id'] === 'string' ? req.headers['x-company-id'] : null;
-    const branchHeader = typeof req.headers['x-branch-id'] === 'string' ? req.headers['x-branch-id'] : null;
+    // Reject company/branch scope mismatch between headers, query, and request body
+    const headerCompany = readOptionalString(req.headers['x-company-id']);
+    const queryCompany = readOptionalString(req.query?.companyId);
+    const bodyObj = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const bodyCompany = readOptionalString(bodyObj.companyId);
 
-    req.aetherCtx = {
+    const declaredCompanies = [headerCompany, queryCompany, bodyCompany].filter(
+      (v): v is string => v !== null,
+    );
+    if (declaredCompanies.length > 1 && new Set(declaredCompanies).size > 1) {
+      throw new ForbiddenError(
+        'Escopo de empresa divergente entre cabeçalho X-Company-Id e parâmetros da requisição',
+      );
+    }
+
+    const headerBranch = readOptionalString(req.headers['x-branch-id']);
+    const queryBranch = readOptionalString(req.query?.branchId);
+    const bodyBranch = readOptionalString(bodyObj.branchId);
+    const declaredBranches = [headerBranch, queryBranch, bodyBranch].filter(
+      (v): v is string => v !== null,
+    );
+    if (declaredBranches.length > 1 && new Set(declaredBranches).size > 1) {
+      throw new ForbiddenError(
+        'Escopo de filial divergente entre cabeçalho X-Branch-Id e parâmetros da requisição',
+      );
+    }
+
+    const effectiveCompanyId = declaredCompanies[0] ?? null;
+    const effectiveBranchId = declaredBranches[0] ?? null;
+    const idempotencyKey = readOptionalString(req.headers['idempotency-key']);
+
+    const grants = await this.platform.core.identity.getUserGrants(
+      claims.tenantId,
+      claims.sub,
+    );
+    const permissions = Array.from(new Set(grants.map((g) => g.permissionCode)));
+
+    const aetherCtx: ExecutionContext = {
       tenantId: claims.tenantId,
-      companyId: companyHeader,
-      branchId: branchHeader,
+      companyId: effectiveCompanyId,
+      branchId: effectiveBranchId,
       actorUserId: claims.sub,
       actorEmail: claims.email,
       correlationId: req.correlationId ?? uuidv7(),
       permissions,
+      grants,
+      idempotencyKey: idempotencyKey ?? undefined,
       ipAddress: req.ip,
       userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
     };
+    req.aetherCtx = aetherCtx;
 
     const requiredModule = this.reflector.getAllAndOverride<string | undefined>(META_REQUIRED_MODULE, [
       context.getHandler(),
@@ -84,8 +126,24 @@ export class AetherAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (requiredPerm && !hasPermission(permissions, requiredPerm)) {
-      throw new ForbiddenError(`Permissão "${requiredPerm}" requerida pelo backend.`);
+    if (requiredPerm) {
+      let permitted: boolean;
+      if (effectiveCompanyId && effectiveBranchId) {
+        permitted = hasContextualPermission(aetherCtx, {
+          permission: requiredPerm,
+          companyId: effectiveCompanyId,
+          branchId: effectiveBranchId,
+        });
+      } else if (effectiveCompanyId) {
+        const branches = getAuthorizedBranchIds(aetherCtx, requiredPerm, effectiveCompanyId);
+        permitted = branches === 'ALL' || branches.length > 0;
+      } else {
+        permitted = hasPermission(permissions, requiredPerm);
+      }
+
+      if (!permitted) {
+        throw new ForbiddenError(`Permissão "${requiredPerm}" requerida para o escopo selecionado.`);
+      }
     }
 
     return true;

@@ -42,3 +42,15 @@ export function assertPayrollTransition(from: PayrollStatus, to: PayrollStatus):
     throw new DomainRuleError(`Transição de folha de pagamento inválida: ${from} → ${to}`);
   }
 }
+
+/**
+ * Controlled reconciliation transition used exclusively when Finance formally reverses
+ * a previously completed payroll settlement (`finance.payment.reversed.v1`).
+ */
+export function assertPayrollReversalTransition(from: PayrollStatus): void {
+  if (from !== 'SETTLED') {
+    throw new DomainRuleError(
+      `Somente folhas liquidadas (SETTLED) podem ser reabertas por estorno financeiro; estado atual: ${from}`,
+    );
+  }
+}

@@ -4,6 +4,8 @@ import { AetherDatabase } from '@aether/database';
 import { createDashboardModule, DashboardApplicationService } from '@aether/module-dashboard';
 import { createFinanceModule, type FinanceService } from '@aether/module-finance';
 import { createHumanResourcesModule, type HumanResourcesService } from '@aether/module-human-resources';
+import { createInventoryModule, type InventoryService } from '@aether/module-inventory';
+import { createServiceOrdersModule, type ServiceOrdersService } from '@aether/module-service-orders';
 import { uuidv7, type ExecutionContext } from '@aether/validation';
 
 export interface TestAetherHarness {
@@ -12,6 +14,8 @@ export interface TestAetherHarness {
   dashboard: DashboardApplicationService;
   hr: HumanResourcesService;
   finance: FinanceService;
+  inventory: InventoryService;
+  serviceOrders: ServiceOrdersService;
   keyPair: Ed25519KeyPair;
   createTenantFixture(input: {
     slug: string;
@@ -49,14 +53,20 @@ export async function createTestAetherHarness(options?: {
   const dashboardMod = createDashboardModule();
   const hrMod = createHumanResourcesModule();
   const financeMod = createFinanceModule();
+  const inventoryMod = createInventoryModule();
+  const serviceOrdersMod = createServiceOrdersModule();
 
   await core.moduleEngine.registerModule(dashboardMod);
   await core.moduleEngine.registerModule(hrMod.definition);
   await core.moduleEngine.registerModule(financeMod.definition);
+  await core.moduleEngine.registerModule(inventoryMod.definition);
+  await core.moduleEngine.registerModule(serviceOrdersMod.definition);
 
   const dashboard = new DashboardApplicationService(core);
   const hr = hrMod.getService();
   const finance = financeMod.getService();
+  const inventory = inventoryMod.getService();
+  const serviceOrders = serviceOrdersMod.getService();
 
   return {
     db,
@@ -64,9 +74,11 @@ export async function createTestAetherHarness(options?: {
     dashboard,
     hr,
     finance,
+    inventory,
+    serviceOrders,
     keyPair,
     async createTenantFixture(input) {
-      const modules = input.modules ?? ['dashboard', 'human-resources', 'finance'];
+      const modules = input.modules ?? ['dashboard', 'human-resources', 'finance', 'inventory', 'service-orders'];
       const provisioned = await core.dotConsole.provisionTenant({
         slug: input.slug,
         legalName: `${input.name} Ltda.`,

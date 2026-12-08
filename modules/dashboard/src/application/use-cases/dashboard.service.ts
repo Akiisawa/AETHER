@@ -1,4 +1,8 @@
-import { assertPermission } from '@aether/authorization';
+import {
+  assertContextualPermission,
+  getAuthorizedBranchIds,
+  hasContextualPermission,
+} from '@aether/authorization';
 import type { ExecutiveAlertItem, ExecutiveChartSeries, ExecutiveMetricCard } from '@aether/contracts';
 import type { AetherCoreRuntime } from '@aether/core';
 import { uuidv7, type ExecutionContext } from '@aether/validation';
@@ -33,8 +37,43 @@ export interface ExecutiveDashboardView {
 export class DashboardApplicationService {
   constructor(private readonly core: AetherCoreRuntime) {}
 
+  private assertDashboardScope(
+    ctx: ExecutionContext,
+    permission: string,
+    companyId: string,
+  ): void {
+    if (ctx.branchId) {
+      assertContextualPermission(ctx, {
+        permission,
+        companyId,
+        branchId: ctx.branchId,
+      });
+      return;
+    }
+    const allowedBranches = getAuthorizedBranchIds(ctx, permission, companyId);
+    if (allowedBranches !== 'ALL' && allowedBranches.length === 0) {
+      assertContextualPermission(ctx, { permission, companyId });
+    }
+  }
+
+  private hasDashboardScope(
+    ctx: ExecutionContext,
+    permission: string,
+    companyId: string,
+  ): boolean {
+    if (ctx.branchId) {
+      return hasContextualPermission(ctx, {
+        permission,
+        companyId,
+        branchId: ctx.branchId,
+      });
+    }
+    const allowedBranches = getAuthorizedBranchIds(ctx, permission, companyId);
+    return allowedBranches === 'ALL' || allowedBranches.length > 0;
+  }
+
   async getLayout(ctx: ExecutionContext, companyId: string): Promise<DashboardLayoutConfig> {
-    assertPermission(ctx, 'dashboard.executive.read');
+    this.assertDashboardScope(ctx, 'dashboard.executive.read', companyId);
     return this.core.db.withTenant(ctx.tenantId, async (tx) => {
       const res = await tx.query<{ layout_json: DashboardLayoutConfig }>(
         `SELECT layout_json FROM core.dashboard_layouts
@@ -56,7 +95,7 @@ export class DashboardApplicationService {
     companyId: string,
     layout: DashboardLayoutConfig,
   ): Promise<DashboardLayoutConfig> {
-    assertPermission(ctx, 'dashboard.layout.manage');
+    this.assertDashboardScope(ctx, 'dashboard.layout.manage', companyId);
     await this.core.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
         `INSERT INTO core.dashboard_layouts (id, tenant_id, company_id, user_id, layout_json, updated_at)
@@ -81,14 +120,19 @@ export class DashboardApplicationService {
     ctx: ExecutionContext,
     input: { companyId: string; periodMonths?: number },
   ): Promise<ExecutiveDashboardView> {
-    assertPermission(ctx, 'dashboard.executive.read');
+    this.assertDashboardScope(ctx, 'dashboard.executive.read', input.companyId);
     const layout = await this.getLayout(ctx, input.companyId);
     const periodMonths = input.periodMonths ?? layout.defaultPeriodMonths ?? 6;
     const enabledModules = await this.core.moduleEngine.getEnabledModuleIds(ctx.tenantId);
-    const providers = await this.core.moduleEngine.getAuthorizedWidgetProviders(
-      ctx.tenantId,
-      ctx.permissions,
-    );
+    const [providers, widgetPermissionMap] = await Promise.all([
+      this.core.moduleEngine.getAuthorizedWidgetProviders(
+        ctx.tenantId,
+        ctx.permissions,
+        ctx,
+        input.companyId,
+      ),
+      this.core.moduleEngine.getEnabledWidgetPermissionMap(ctx.tenantId),
+    ]);
 
     const metrics: ExecutiveMetricCard[] = [];
     const charts: ExecutiveChartSeries[] = [];
@@ -142,6 +186,12 @@ export class DashboardApplicationService {
     }
 
     // Aggregate data dynamically from all enabled & authorized module providers with failure isolation
+    const isWidgetAuthorized = (widgetId: string): boolean => {
+      const requiredPerm = widgetPermissionMap.get(widgetId);
+      if (!requiredPerm) return true;
+      return this.hasDashboardScope(ctx, requiredPerm, input.companyId);
+    };
+
     await Promise.all(
       providers.map(async (provider) => {
         try {
@@ -149,8 +199,8 @@ export class DashboardApplicationService {
             companyId: input.companyId,
             periodMonths,
           });
-          metrics.push(...payload.metrics);
-          charts.push(...payload.charts);
+          metrics.push(...payload.metrics.filter((m) => isWidgetAuthorized(m.id)));
+          charts.push(...payload.charts.filter((c) => isWidgetAuthorized(c.id)));
           alerts.push(...payload.alerts);
         } catch (err) {
           providerErrors.push({
@@ -168,7 +218,10 @@ export class DashboardApplicationService {
       visibleMetrics.sort((a, b) => (orderMap.get(a.id) ?? 999) - (orderMap.get(b.id) ?? 999));
     }
 
-    const recentAudit = await this.core.audit.query(ctx.tenantId, { limit: 10 });
+    const canReadAudit = this.hasDashboardScope(ctx, 'core.audit.read', input.companyId);
+    const recentAudit = canReadAudit
+      ? await this.core.audit.query(ctx.tenantId, { companyId: input.companyId, limit: 10 })
+      : { items: [], total: 0 };
 
     return {
       generatedAt: new Date().toISOString(),

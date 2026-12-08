@@ -23,6 +23,7 @@ export function createFinanceModule() {
       );
 
       context.registerWidgetProvider(serviceInstance);
+      context.registerSearchProvider(serviceInstance);
 
       context.subscribe<HrPayrollApprovedV1>(
         EVENT_TYPES.HR_PAYROLL_APPROVED_V1,

@@ -1,15 +1,19 @@
 import {
+  generateOpaqueToken,
   hashPassword,
+  sha256Hex,
   signJwt,
+  validatePasswordPolicy,
   verifyJwt,
   verifyPassword,
   type JwtClaims,
   type SignedLicense,
 } from '@aether/authentication';
 import type { AetherDatabase } from '@aether/database';
-import { ConflictError, NotFoundError, UnauthorizedError, uuidv7 } from '@aether/validation';
+import { ConflictError, NotFoundError, UnauthorizedError, uuidv7, ValidationError } from '@aether/validation';
 import type { LicenseService } from './license.service.js';
 import type { ModuleEngine } from './module-engine.service.js';
+import { resolveRuntimeSecret } from './security-policy.js';
 
 export class DotConsoleService {
   private readonly dotJwtSecret: string;
@@ -20,10 +24,11 @@ export class DotConsoleService {
     private readonly moduleEngine: ModuleEngine,
     dotJwtSecret?: string,
   ) {
-    this.dotJwtSecret =
-      dotJwtSecret ??
-      process.env.AETHER_DOT_JWT_SECRET ??
-      'aether-dot-console-jwt-secret-change-in-production-32b';
+    this.dotJwtSecret = resolveRuntimeSecret(
+      'AETHER_DOT_JWT_SECRET',
+      dotJwtSecret,
+      'aether-dot-console-jwt-secret-change-in-production-32b',
+    );
   }
 
   verifyDotToken(token: string): JwtClaims {
@@ -115,17 +120,38 @@ export class DotConsoleService {
     deploymentMode: 'CLOUD' | 'ON_PREMISE' | 'PRIVATE_CLOUD';
     adminEmail: string;
     adminName: string;
-    adminPassword: string;
+    adminPassword?: string;
     modules: string[];
     maxUsers: number;
     planCode: string;
+    issuedByOperatorId?: string;
   }) {
     const tenantId = uuidv7();
     const companyId = uuidv7();
     const branchId = uuidv7();
     const adminUserId = uuidv7();
     const adminRoleId = uuidv7();
-    const passwordHash = await hashPassword(input.adminPassword);
+
+    let initialStatus: 'ACTIVE' | 'PENDING_ACTIVATION' = 'PENDING_ACTIVATION';
+    let passwordHash: string;
+    let activationToken: string | undefined;
+    let activationExpiresAt: string | undefined;
+
+    if (input.adminPassword) {
+      const policy = validatePasswordPolicy(input.adminPassword);
+      if (!policy.valid) {
+        throw new ValidationError(
+          `Senha administrativa inicial inválida: ${policy.violations.join(', ')}`,
+        );
+      }
+      passwordHash = await hashPassword(input.adminPassword);
+      initialStatus = 'ACTIVE';
+    } else {
+      // Unusable random sentinel hash — user MUST complete individual one-time activation
+      passwordHash = await hashPassword(`${generateOpaqueToken(32)}#A1a`);
+      activationToken = generateOpaqueToken(32);
+      activationExpiresAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
+    }
 
     await this.db.withSystem(async (tx) => {
       const dup = await tx.query(
@@ -158,14 +184,30 @@ export class DotConsoleService {
       );
       await tx.query(
         `INSERT INTO identity.users (id, tenant_id, email, full_name, password_hash, status)
-         VALUES ($1, $2, $3, $4, $5, 'ACTIVE')`,
-        [adminUserId, tenantId, input.adminEmail.toLowerCase(), input.adminName, passwordHash],
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [adminUserId, tenantId, input.adminEmail.toLowerCase(), input.adminName, passwordHash, initialStatus],
       );
+      // Tenant admin receives tenant-wide scope (company_id = NULL) across all tenant companies
       await tx.query(
         `INSERT INTO identity.user_role_assignments (id, tenant_id, user_id, role_id, company_id)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [uuidv7(), tenantId, adminUserId, adminRoleId, companyId],
+         VALUES ($1, $2, $3, $4, NULL)`,
+        [uuidv7(), tenantId, adminUserId, adminRoleId],
       );
+
+      if (activationToken && activationExpiresAt) {
+        await tx.query(
+          `INSERT INTO identity.account_activations (id, tenant_id, user_id, token_hash, expires_at, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            uuidv7(),
+            tenantId,
+            adminUserId,
+            sha256Hex(activationToken),
+            activationExpiresAt,
+            input.issuedByOperatorId ?? null,
+          ],
+        );
+      }
     });
 
     const signedLicense = await this.issueSignedLicenseForTenant({
@@ -177,9 +219,19 @@ export class DotConsoleService {
       validityDays: 365,
       gracePeriodDays: 15,
       contractRef: `DOT-${new Date().getFullYear()}-${input.slug.toUpperCase()}`,
+      issuedByOperatorId: input.issuedByOperatorId,
     });
 
-    return { tenantId, companyId, branchId, adminUserId, signedLicense };
+    return {
+      tenantId,
+      companyId,
+      branchId,
+      adminUserId,
+      adminStatus: initialStatus,
+      activationToken,
+      activationExpiresAt,
+      signedLicense,
+    };
   }
 
   async issueSignedLicenseForTenant(input: {

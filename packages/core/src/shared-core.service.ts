@@ -1,8 +1,19 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { assertContextualPermission, getAuthorizedCompanyIds } from '@aether/authorization';
+import type { SearchResultItem } from '@aether/contracts';
 import type { AetherDatabase } from '@aether/database';
-import { isValidCnpj, isValidCpf, stripDigits, uuidv7, ValidationError, type ExecutionContext } from '@aether/validation';
+import {
+  DomainRuleError,
+  isValidCnpj,
+  isValidCpf,
+  NotFoundError,
+  stripDigits,
+  uuidv7,
+  ValidationError,
+  type ExecutionContext,
+} from '@aether/validation';
 import type { AuditService } from './audit.service.js';
 import type { ModuleEngine } from './module-engine.service.js';
 
@@ -18,6 +29,18 @@ export interface CsvImportPreviewResult {
     mapped: Record<string, string>;
     error?: string;
   }>;
+}
+
+/**
+ * Neutralizes spreadsheet formula injection (DDE / Excel triggers: =, +, -, @, tab, CR)
+ * for safe CSV ingestion and export.
+ */
+export function sanitizeCsvCell(value: string): string {
+  const trimmed = value.trim();
+  if (/^[=+\-@\t\r]/.test(trimmed)) {
+    return `'${trimmed}`;
+  }
+  return trimmed;
 }
 
 export function parseCsvLines(csvText: string, delimiter = ','): { headers: string[]; rows: Record<string, string>[] } {
@@ -90,6 +113,7 @@ export class SharedCoreService {
   }
 
   async upsertSetting(ctx: ExecutionContext, input: { scope: string; key: string; value: unknown }) {
+    assertContextualPermission(ctx, { permission: 'core.settings.manage' });
     await this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
         `INSERT INTO core.settings (id, tenant_id, scope, setting_key, setting_value, updated_by, updated_at)
@@ -128,6 +152,7 @@ export class SharedCoreService {
   }
 
   async setFeatureFlag(ctx: ExecutionContext, input: { key: string; moduleId?: string | null; enabled: boolean }) {
+    assertContextualPermission(ctx, { permission: 'core.settings.manage' });
     await this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
         `INSERT INTO core.feature_flags (id, tenant_id, flag_key, module_id, enabled, updated_at)
@@ -179,6 +204,7 @@ export class SharedCoreService {
       options?: string[];
     },
   ) {
+    assertContextualPermission(ctx, { permission: 'core.settings.manage' });
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
@@ -230,12 +256,17 @@ export class SharedCoreService {
     });
   }
 
-  async markNotificationRead(tenantId: string, notificationId: string) {
-    await this.db.withTenant(tenantId, async (tx) => {
-      await tx.query(
-        `UPDATE core.notifications SET read_at = NOW() WHERE id = $1 AND tenant_id = $2`,
-        [notificationId, tenantId],
+  async markNotificationRead(ctx: ExecutionContext, notificationId: string) {
+    await this.db.withTenant(ctx.tenantId, async (tx) => {
+      const res = await tx.query(
+        `UPDATE core.notifications
+         SET read_at = NOW()
+         WHERE id = $1 AND tenant_id = $2 AND (user_id IS NULL OR user_id = $3)`,
+        [notificationId, ctx.tenantId, ctx.actorUserId],
       );
+      if (res.rowCount === 0) {
+        throw new NotFoundError('Notificação', notificationId);
+      }
     });
   }
 
@@ -246,31 +277,98 @@ export class SharedCoreService {
     const id = uuidv7();
     const checksum = createHash('sha256').update(input.content).digest('hex');
     const storageKey = `tenants/${ctx.tenantId}/${input.moduleId}/${id}-${input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-
     const fullPath = join(this.localStorageDir, storageKey);
-    mkdirSync(join(fullPath, '..'), { recursive: true });
-    writeFileSync(fullPath, input.content);
+    let wroteToDisk = false;
 
-    await this.db.withTenant(ctx.tenantId, async (tx) => {
-      await tx.query(
-        `INSERT INTO core.stored_files (id, tenant_id, module_id, entity_type, entity_id, file_name, mime_type, size_bytes, storage_key, checksum_sha256, uploaded_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [
-          id,
-          ctx.tenantId,
-          input.moduleId,
-          input.entityType ?? null,
-          input.entityId ?? null,
-          input.fileName,
-          input.mimeType,
-          input.content.length,
-          storageKey,
-          checksum,
-          ctx.actorUserId,
-        ],
-      );
-    });
+    try {
+      await this.db.withTenant(ctx.tenantId, async (tx) => {
+        await tx.query(
+          `INSERT INTO core.stored_files (id, tenant_id, module_id, entity_type, entity_id, file_name, mime_type, size_bytes, storage_key, checksum_sha256, uploaded_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            id,
+            ctx.tenantId,
+            input.moduleId,
+            input.entityType ?? null,
+            input.entityId ?? null,
+            input.fileName,
+            input.mimeType,
+            input.content.length,
+            storageKey,
+            checksum,
+            ctx.actorUserId,
+          ],
+        );
+
+        mkdirSync(join(fullPath, '..'), { recursive: true });
+        writeFileSync(fullPath, input.content);
+        wroteToDisk = true;
+      });
+    } catch (err) {
+      if (wroteToDisk && existsSync(fullPath)) {
+        try {
+          unlinkSync(fullPath);
+        } catch {
+          // Best-effort orphan file cleanup
+        }
+      }
+      throw err;
+    }
+
     return { id, storageKey, checksumSha256: checksum, sizeBytes: input.content.length };
+  }
+
+  /**
+   * Reads a stored file strictly within the caller's tenant and verifies SHA-256 integrity
+   * against persisted metadata before returning bytes.
+   */
+  async readFile(ctx: ExecutionContext, fileId: string): Promise<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    checksumSha256: string;
+    content: Buffer;
+  }> {
+    const meta = await this.db.withTenant(ctx.tenantId, async (tx) => {
+      const res = await tx.query<{
+        id: string;
+        file_name: string;
+        mime_type: string;
+        storage_key: string;
+        checksum_sha256: string;
+      }>(
+        `SELECT id, file_name, mime_type, storage_key, checksum_sha256
+         FROM core.stored_files
+         WHERE id = $1 AND tenant_id = $2`,
+        [fileId, ctx.tenantId],
+      );
+      return res.rows[0];
+    });
+
+    if (!meta) {
+      throw new NotFoundError('Arquivo', fileId);
+    }
+
+    const fullPath = join(this.localStorageDir, meta.storage_key);
+    if (!existsSync(fullPath)) {
+      throw new DomainRuleError(`Arquivo físico ausente no armazenamento para o anexo ${fileId}`);
+    }
+
+    const content = readFileSync(fullPath);
+    const actualChecksum = createHash('sha256').update(content).digest('hex');
+    if (actualChecksum !== meta.checksum_sha256) {
+      throw new DomainRuleError(
+        `Violação de integridade (SHA-256 divergente) detectada ao ler o anexo ${fileId}`,
+      );
+    }
+
+    return {
+      id: String(meta.id),
+      fileName: String(meta.file_name),
+      mimeType: String(meta.mime_type),
+      checksumSha256: String(meta.checksum_sha256),
+      content,
+    };
   }
 
   async previewCsvImport(
@@ -283,6 +381,11 @@ export class SharedCoreService {
       delimiter?: string;
     },
   ): Promise<CsvImportPreviewResult> {
+    assertContextualPermission(ctx, {
+      permission: 'core.imports.execute',
+      companyId: input.companyId,
+      branchId: ctx.branchId,
+    });
     const { rows } = parseCsvLines(input.csvContent, input.delimiter ?? ',');
 
     return this.db.withTenant(ctx.tenantId, async (tx) => {
@@ -310,7 +413,7 @@ export class SharedCoreService {
       rows.forEach((raw, index) => {
         const mapped: Record<string, string> = {};
         for (const [targetField, sourceCol] of Object.entries(input.columnMapping)) {
-          mapped[targetField] = (raw[sourceCol] ?? '').trim();
+          mapped[targetField] = sanitizeCsvCell(raw[sourceCol] ?? '');
         }
 
         if (input.targetEntity === 'people') {
@@ -443,65 +546,51 @@ export class SharedCoreService {
     return { jobId, ...preview };
   }
 
-  async globalSearch(ctx: ExecutionContext, query: string) {
+  /**
+   * Decoupled global search: Core searches ONLY authorized companies in `core.companies`
+   * and delegates module-level search to registered `ModuleSearchProviderContract` instances
+   * so Core never accesses module SQL tables directly and each module enforces its own RBAC.
+   */
+  async globalSearch(ctx: ExecutionContext, query: string): Promise<SearchResultItem[]> {
     const q = query.trim();
     if (q.length < 2) return [];
     const like = `%${q}%`;
-    const results: Array<{ id: string; category: string; title: string; subtitle: string; route: string }> = [];
+    const results: SearchResultItem[] = [];
 
-    const enabled = new Set(await this.moduleEngine.getEnabledModuleIds(ctx.tenantId));
-
-    await this.db.withTenant(ctx.tenantId, async (tx) => {
-      const companies = await tx.query(
-        `SELECT id, trade_name, code FROM core.companies WHERE tenant_id = $1 AND (trade_name ILIKE $2 OR code ILIKE $2) LIMIT 5`,
-        [ctx.tenantId, like],
-      );
-      companies.rows.forEach((c) =>
-        results.push({
-          id: String(c.id),
-          category: 'Empresa',
-          title: String(c.trade_name),
-          subtitle: `Código ${String(c.code)}`,
-          route: '/control-center',
-        }),
-      );
-
-      if (enabled.has('human-resources')) {
-        const emps = await tx.query(
-          `SELECT e.id, e.employee_code, p.full_name, e.status
-           FROM hr.employees e JOIN core.people p ON p.id = e.person_id
-           WHERE e.tenant_id = $1 AND (p.full_name ILIKE $2 OR e.employee_code ILIKE $2) LIMIT 6`,
-          [ctx.tenantId, like],
-        );
-        emps.rows.forEach((e) =>
+    const allowedCompanies = getAuthorizedCompanyIds(ctx, 'core.organization.read');
+    if (allowedCompanies === 'ALL' || allowedCompanies.length > 0) {
+      await this.db.withTenant(ctx.tenantId, async (tx) => {
+        const sql =
+          allowedCompanies === 'ALL'
+            ? `SELECT id, trade_name, code FROM core.companies
+               WHERE tenant_id = $1 AND deleted_at IS NULL AND (trade_name ILIKE $2 OR code ILIKE $2)
+               LIMIT 5`
+            : `SELECT id, trade_name, code FROM core.companies
+               WHERE tenant_id = $1 AND deleted_at IS NULL AND id = ANY($3::uuid[])
+                 AND (trade_name ILIKE $2 OR code ILIKE $2)
+               LIMIT 5`;
+        const params =
+          allowedCompanies === 'ALL' ? [ctx.tenantId, like] : [ctx.tenantId, like, allowedCompanies];
+        const companies = await tx.query(sql, params);
+        companies.rows.forEach((c) =>
           results.push({
-            id: String(e.id),
-            category: 'RH · Colaborador',
-            title: String(e.full_name),
-            subtitle: `${String(e.employee_code)} · ${String(e.status)}`,
-            route: '/hr/employees',
+            id: String(c.id),
+            category: 'Empresa',
+            title: String(c.trade_name),
+            subtitle: `Código ${String(c.code)}`,
+            route: '/control-center',
           }),
         );
-      }
+      });
+    }
 
-      if (enabled.has('finance')) {
-        const payables = await tx.query(
-          `SELECT id, document_number, description, counterparty_name, status
-           FROM finance.payables
-           WHERE tenant_id = $1 AND (description ILIKE $2 OR counterparty_name ILIKE $2 OR document_number ILIKE $2) LIMIT 6`,
-          [ctx.tenantId, like],
-        );
-        payables.rows.forEach((p) =>
-          results.push({
-            id: String(p.id),
-            category: 'Financeiro · Conta a Pagar',
-            title: String(p.description),
-            subtitle: `${String(p.document_number)} · ${String(p.counterparty_name)} (${String(p.status)})`,
-            route: '/finance/payables',
-          }),
-        );
-      }
-    });
+    const providers = await this.moduleEngine.getAuthorizedSearchProviders(ctx.tenantId);
+    const providerHits = await Promise.all(
+      providers.map((p) => p.search(ctx, q).catch(() => [] as SearchResultItem[])),
+    );
+    for (const hits of providerHits) {
+      results.push(...hits);
+    }
 
     return results;
   }

@@ -1,4 +1,7 @@
-import type { DashboardWidgetProviderContract } from '@aether/contracts';
+import type {
+  DashboardWidgetProviderContract,
+  ModuleSearchProviderContract,
+} from '@aether/contracts';
 import type { AetherDatabase, SqlClient } from '@aether/database';
 import type { EventHandler, OutboxEventBus } from '@aether/event-bus';
 import type { AetherLogger } from '@aether/observability';
@@ -43,6 +46,7 @@ export interface ModuleRegistrationContext {
   capabilities: CapabilityAccessorPort;
   logger: AetherLogger;
   registerWidgetProvider(provider: DashboardWidgetProviderContract): void;
+  registerSearchProvider(provider: ModuleSearchProviderContract): void;
   subscribe<TPayload extends Record<string, unknown>>(
     eventType: string,
     handler: EventHandler<TPayload>,

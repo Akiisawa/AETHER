@@ -1,0 +1,29 @@
+{
+  "name": "@aether/module-service-orders",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aether/authorization": "workspace:*",
+    "@aether/contracts": "workspace:*",
+    "@aether/database": "workspace:*",
+    "@aether/event-bus": "workspace:*",
+    "@aether/module-sdk": "workspace:*",
+    "@aether/validation": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

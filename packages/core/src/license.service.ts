@@ -13,6 +13,8 @@ import type { AetherDatabase } from '@aether/database';
 import { DomainRuleError, ForbiddenError, uuidv7, type ExecutionContext } from '@aether/validation';
 import type { AuditService } from './audit.service.js';
 
+import { isProductionEnvironment } from './security-policy.js';
+
 function resolveWorkspaceRoot(): string {
   let dir = process.cwd();
   for (let i = 0; i < 6; i++) {
@@ -68,8 +70,12 @@ export class LicenseService {
 
     if (envPub) {
       this.keyPair = { publicKeyPem: envPub, privateKeyPem: envPriv ?? '' };
+    } else if (isProductionEnvironment() && process.env.AETHER_STRICT_PROD_SECRETS === 'true') {
+      throw new DomainRuleError(
+        'AETHER_LICENSE_PUBLIC_KEY é obrigatória em produção estrita; geração automática de chave de desenvolvimento é bloqueada.',
+      );
     } else {
-      // Persistent Ed25519 key pair across local dev processes (seed, api, worker)
+      // Persistent Ed25519 key pair across local dev/demo processes (seed, api, worker)
       this.keyPair = loadOrCreateDevKeyPair();
     }
     this.offlineLicensePath = config?.offlineLicensePath ?? process.env.AETHER_OFFLINE_LICENSE_PATH;

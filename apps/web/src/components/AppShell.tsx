@@ -10,12 +10,14 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Package,
   Plus,
   Search,
   Settings2,
   ShieldCheck,
   Star,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AetherLogo, Badge, Button, cn, DotSignature, Input, Modal } from '@aether/ui';
@@ -59,6 +61,8 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard,
   Users,
   Landmark,
+  Package,
+  Wrench,
   ShieldCheck,
 };
 
@@ -158,15 +162,36 @@ export function AppShell({
     const map: Record<string, string[]> = {
       '/': ['AETHER', 'Dashboard Executivo'],
       '/hr/employees': ['Recursos Humanos', 'Colaboradores'],
+      '/hr/teams': ['Recursos Humanos', 'Equipes e Organograma'],
+      '/hr/schedules': ['Recursos Humanos', 'Escalas e Banco de Horas'],
+      '/hr/qualifications': ['Recursos Humanos', 'Qualificações e NRs'],
+      '/hr/benefits': ['Recursos Humanos', 'Benefícios e Taxas M.O.'],
       '/hr/payroll': ['Recursos Humanos', 'Folha de Pagamento'],
       '/hr/leaves': ['Recursos Humanos', 'Férias e Afastamentos'],
+      '/hr/portal': ['Recursos Humanos', 'Portal do Colaborador'],
       '/finance/payables': ['Financeiro', 'Contas a Pagar'],
       '/finance/receivables': ['Financeiro', 'Contas a Receber'],
       '/finance/cash-flow': ['Financeiro', 'Fluxo de Caixa & DRE'],
       '/finance/accounts': ['Financeiro', 'Contas Bancárias'],
       '/finance/integrations/hr': ['Financeiro', 'Integração Histórica RH'],
+      '/inventory/dashboard': ['Almoxarifado', 'Visão Geral'],
+      '/inventory/materials': ['Almoxarifado', 'Catálogo de Materiais'],
+      '/inventory/warehouses': ['Almoxarifado', 'Almoxarifados e Locais'],
+      '/inventory/balances': ['Almoxarifado', 'Saldos e Lotes'],
+      '/inventory/receipts': ['Almoxarifado', 'Recebimentos e Inspeção'],
+      '/inventory/requisitions': ['Almoxarifado', 'Requisições e Entregas'],
+      '/inventory/movements': ['Almoxarifado', 'Movimentações e Transferências'],
+      '/inventory/custody': ['Almoxarifado', 'Ferramentas, Cautelas e EPIs'],
+      '/inventory/counts': ['Almoxarifado', 'Inventários e Reposição'],
+      '/service-orders/dashboard': ['Ordens de Serviço', 'Painel Operacional'],
+      '/service-orders/list': ['Ordens de Serviço', 'Lista de OS'],
+      '/service-orders/kanban': ['Ordens de Serviço', 'Quadro Kanban'],
+      '/service-orders/calendar': ['Ordens de Serviço', 'Calendário e Programação'],
       '/control-center': ['Administração', 'Central de Controle'],
     };
+    if (location.pathname.startsWith('/service-orders/') && !map[location.pathname]) {
+      return ['Ordens de Serviço', 'Central da Ordem de Serviço'];
+    }
     return map[location.pathname] ?? ['AETHER', location.pathname];
   }, [location.pathname]);
 

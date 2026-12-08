@@ -26,6 +26,9 @@ interface PayrollRun {
   totalEmployerCharges: string;
   approvedAt: string | null;
   settledAt: string | null;
+  ruleVersionCode?: string | null;
+  ruleHomologationStatus?: 'PENDING_LEGAL_HOMOLOGATION' | 'HOMOLOGATED' | 'DEPRECATED';
+  settlementDiscrepancy?: string | null;
 }
 
 interface PayrollDetail {
@@ -138,15 +141,26 @@ export function HrPayrollPage() {
           <Card key={run.id} className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <span className="font-mono text-base font-semibold text-[#FFFFFF]">
                     {run.referenceMonth}
                   </span>
                   {statusBadge(run.status)}
+                  {run.ruleVersionCode && (
+                    <Badge variant="neutral">{run.ruleVersionCode}</Badge>
+                  )}
+                  {run.ruleVersionCode && run.ruleHomologationStatus !== 'HOMOLOGATED' && (
+                    <Badge variant="warning">Tabela pendente de homologação DP/Contabilidade</Badge>
+                  )}
                   <span className="text-xs text-[#71717A]">
                     Vencimento {formatDateBr(run.dueDate)} · {run.employeeCount} colaborador(es)
                   </span>
                 </div>
+                {run.settlementDiscrepancy && (
+                  <div className="rounded border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-2.5 py-1.5 text-xs text-[#FCD34D]">
+                    {run.settlementDiscrepancy}
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-5 pt-1 text-xs">
                   <div>
                     <span className="text-[#71717A]">Bruto: </span>

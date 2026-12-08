@@ -22,6 +22,8 @@
     "@aether/module-dashboard": "workspace:*",
     "@aether/module-finance": "workspace:*",
     "@aether/module-human-resources": "workspace:*",
+    "@aether/module-inventory": "workspace:*",
+    "@aether/module-service-orders": "workspace:*",
     "@aether/validation": "workspace:*"
   },
   "devDependencies": {

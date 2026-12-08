@@ -4,6 +4,8 @@ export const MODULE_LABELS: Record<string, string> = {
   dashboard: 'Dashboard Executivo',
   'human-resources': 'Recursos Humanos',
   finance: 'Financeiro',
+  inventory: 'Almoxarifado',
+  'service-orders': 'Ordens de Serviço',
   'quality-management': 'Gestão da Qualidade',
 };
 
@@ -102,6 +104,15 @@ export const ENTITY_TYPE_LABELS: Record<string, string> = {
   Receivable: 'Conta a Receber',
   BankTransfer: 'Transferência Bancária',
   HistoricalReconciliation: 'Integração Histórica',
+  InventoryMaterial: 'Material',
+  InventoryWarehouse: 'Almoxarifado',
+  InventoryReceipt: 'Recebimento de Material',
+  InventoryRequisition: 'Requisição de Material',
+  InventoryMovement: 'Movimentação de Estoque',
+  InventoryCustodyTerm: 'Termo de Cautela',
+  InventoryPpeIssue: 'Entrega de EPI',
+  InventoryCountSession: 'Inventário / Contagem',
+  ServiceOrder: 'Ordem de Serviço',
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
@@ -139,6 +150,25 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'finance.receivable.received': 'Recebimento confirmado',
   'finance.transfer.executed': 'Transferência bancária realizada',
   'finance.historical_reconciliation.committed': 'Integração histórica RH → Financeiro concluída',
+  'inventory.material.created': 'Material cadastrado',
+  'inventory.receipt.created': 'Recebimento registrado no almoxarifado',
+  'inventory.receipt.inspected': 'Inspeção de quarentena executada',
+  'inventory.requisition.created': 'Requisição de material criada',
+  'inventory.requisition.approved': 'Requisição de material aprovada',
+  'inventory.reservation.created': 'Reserva de estoque confirmada',
+  'inventory.delivery.created': 'Entrega em custódia registrada',
+  'inventory.consumption.recorded': 'Consumo de material apropriado',
+  'inventory.return.recorded': 'Devolução de material registrada',
+  'inventory.cut.executed': 'Corte e geração de retalho registrados',
+  'inventory.transfer.shipped': 'Transferência expedida em trânsito',
+  'inventory.transfer.received': 'Transferência recebida no destino',
+  'inventory.adjustment.posted': 'Ajuste/baixa de estoque registrado',
+  'inventory.movement.reversed': 'Movimentação estornada formalmente',
+  'inventory.custody.issued': 'Cautela de ferramenta emitida',
+  'inventory.custody.transferred': 'Cautela de ferramenta transferida',
+  'inventory.custody.returned': 'Devolução de ferramenta registrada',
+  'inventory.ppe.issued': 'Entrega de EPI registrada',
+  'inventory.count.approved': 'Inventário aprovado e conciliado',
 };
 
 export function labelAuditAction(action: string): string {

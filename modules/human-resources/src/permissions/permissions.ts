@@ -1,5 +1,8 @@
 export const HumanResourcesPermissions = [
+  { code: 'hr.directory.read', description: 'Visualizar diretório operacional de colaboradores (sem CPF, telefone ou remuneração)' },
   { code: 'hr.employees.read', description: 'Visualizar cadastro e histórico de colaboradores' },
+  { code: 'hr.pii.read', description: 'Visualizar dados pessoais sensíveis de colaboradores (CPF e telefone)' },
+  { code: 'hr.salary.read', description: 'Visualizar salários base, faixas salariais e massa salarial' },
   { code: 'hr.employees.create', description: 'Admitir novos colaboradores e contratos' },
   { code: 'hr.employees.update', description: 'Atualizar cargos, salários e dados cadastrais de colaboradores' },
   { code: 'hr.employees.terminate', description: 'Efetuar desligamento de colaboradores' },
@@ -11,5 +14,9 @@ export const HumanResourcesPermissions = [
   { code: 'hr.payroll.read', description: 'Consultar folhas de pagamento e holerites' },
   { code: 'hr.payroll.manage', description: 'Criar, calcular e cancelar folhas de pagamento' },
   { code: 'hr.payroll.approve', description: 'Aprovar folha de pagamento e publicar evento de integração' },
+  { code: 'hr.payroll-rules.manage', description: 'Cadastrar e homologar versões de tabelas/regras de folha por vigência' },
+  { code: 'hr.teams.manage', description: 'Gerenciar equipes operacionais, organograma e supervisão' },
+  { code: 'hr.qualifications.manage', description: 'Gerenciar treinamentos, certificações técnicas, NRs e ASO' },
+  { code: 'hr.benefits.manage', description: 'Gerenciar planos de benefícios, adesões e coparticipações' },
   { code: 'hr.analytics.read', description: 'Visualizar indicadores de turnover, absenteísmo e custos de RH' },
 ] as const;

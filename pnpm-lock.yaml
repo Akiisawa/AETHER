@@ -47,6 +47,12 @@ importers:
       '@aether/module-human-resources':
         specifier: workspace:*
         version: link:../../modules/human-resources
+      '@aether/module-inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@aether/module-service-orders':
+        specifier: workspace:*
+        version: link:../../modules/service-orders
       '@aether/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -209,6 +215,12 @@ importers:
       '@aether/module-human-resources':
         specifier: workspace:*
         version: link:../../modules/human-resources
+      '@aether/module-inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@aether/module-service-orders':
+        specifier: workspace:*
+        version: link:../../modules/service-orders
       '@aether/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -296,6 +308,59 @@ importers:
     devDependencies:
       typescript:
         specifier: ^5.8.3
+        version: 5.9.3
+
+  modules/inventory:
+    dependencies:
+      '@aether/authorization':
+        specifier: workspace:*
+        version: link:../../packages/authorization
+      '@aether/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@aether/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@aether/event-bus':
+        specifier: workspace:*
+        version: link:../../packages/event-bus
+      '@aether/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@aether/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
+      zod:
+        specifier: ^3.24.4
+        version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  modules/service-orders:
+    dependencies:
+      '@aether/authorization':
+        specifier: workspace:*
+        version: link:../../packages/authorization
+      '@aether/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@aether/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@aether/event-bus':
+        specifier: workspace:*
+        version: link:../../packages/event-bus
+      '@aether/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@aether/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
+    devDependencies:
+      typescript:
+        specifier: ^5.7.3
         version: 5.9.3
 
   packages/authentication:
@@ -470,6 +535,12 @@ importers:
       '@aether/module-human-resources':
         specifier: workspace:*
         version: link:../../modules/human-resources
+      '@aether/module-inventory':
+        specifier: workspace:*
+        version: link:../../modules/inventory
+      '@aether/module-service-orders':
+        specifier: workspace:*
+        version: link:../../modules/service-orders
       '@aether/validation':
         specifier: workspace:*
         version: link:../validation

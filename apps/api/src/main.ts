@@ -71,7 +71,10 @@ async function bootstrap(): Promise<void> {
     dbDriver: platform.db.driver,
   });
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     platform.stopBackgroundRelay();
     await app.close();
     await platform.db.close();

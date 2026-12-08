@@ -1,5 +1,13 @@
-import { CORE_PERMISSIONS, hasPermission } from '@aether/authorization';
-import type { DashboardWidgetProviderContract } from '@aether/contracts';
+import {
+  CORE_PERMISSIONS,
+  getAuthorizedBranchIds,
+  hasContextualPermission,
+  hasPermission,
+} from '@aether/authorization';
+import type {
+  DashboardWidgetProviderContract,
+  ModuleSearchProviderContract,
+} from '@aether/contracts';
 import type { AetherDatabase } from '@aether/database';
 import type { OutboxEventBus } from '@aether/event-bus';
 import {
@@ -60,7 +68,12 @@ export class ModuleEngine implements CapabilityAccessorPort {
   private readonly definitions = new Map<string, AetherModuleDefinition>();
   private readonly capabilitiesMap = new Map<string, RegisteredCapability>();
   private readonly widgetProviders = new Map<string, DashboardWidgetProviderContract>();
-  private readonly tenantStatusCache = new Map<string, Map<string, 'ENABLED' | 'DISABLED' | 'SUSPENDED'>>();
+  private readonly searchProviders = new Map<string, ModuleSearchProviderContract>();
+  private readonly tenantStatusCache = new Map<
+    string,
+    { fetchedAt: number; statuses: Map<string, 'ENABLED' | 'DISABLED' | 'SUSPENDED'> }
+  >();
+  private readonly cacheTtlMs = 2000;
 
   constructor(
     private readonly db: AetherDatabase,
@@ -69,8 +82,10 @@ export class ModuleEngine implements CapabilityAccessorPort {
     private readonly sequences: DocumentSequencePort,
     private readonly licensing: LicenseService,
   ) {
+    // Worker/EventBus ALWAYS checks authoritative PostgreSQL state (bypassCache = true)
+    // so disabling a module in API immediately stops consumption in a separate Worker process.
     this.eventBus.setModuleEnabledChecker((tenantId, moduleId) =>
-      this.isModuleEnabled(tenantId, moduleId),
+      this.isModuleEnabled(tenantId, moduleId, { bypassCache: true }),
     );
   }
 
@@ -132,6 +147,9 @@ export class ModuleEngine implements CapabilityAccessorPort {
       logger: new AetherLogger(`module:${manifest.id}`),
       registerWidgetProvider: (provider) => {
         this.widgetProviders.set(provider.moduleId, provider);
+      },
+      registerSearchProvider: (provider) => {
+        this.searchProviders.set(provider.moduleId, provider);
       },
       subscribe: (eventType, handler) => {
         this.eventBus.subscribe(manifest.id, eventType, handler);
@@ -280,9 +298,12 @@ export class ModuleEngine implements CapabilityAccessorPort {
 
   private async loadTenantModuleMap(
     tenantId: string,
+    bypassCache = false,
   ): Promise<Map<string, 'ENABLED' | 'DISABLED' | 'SUSPENDED'>> {
     const cached = this.tenantStatusCache.get(tenantId);
-    if (cached) return cached;
+    if (!bypassCache && cached && Date.now() - cached.fetchedAt < this.cacheTtlMs) {
+      return cached.statuses;
+    }
 
     const rows = await this.db.withTenant(tenantId, async (tx) => {
       const res = await tx.query<{ module_id: string; status: 'ENABLED' | 'DISABLED' | 'SUSPENDED' }>(
@@ -296,13 +317,17 @@ export class ModuleEngine implements CapabilityAccessorPort {
     for (const row of rows) {
       map.set(row.module_id, row.status);
     }
-    this.tenantStatusCache.set(tenantId, map);
+    this.tenantStatusCache.set(tenantId, { fetchedAt: Date.now(), statuses: map });
     return map;
   }
 
-  async isModuleEnabled(tenantId: string, moduleId: string): Promise<boolean> {
+  async isModuleEnabled(
+    tenantId: string,
+    moduleId: string,
+    options?: { bypassCache?: boolean },
+  ): Promise<boolean> {
     if (moduleId === 'core') return true;
-    const map = await this.loadTenantModuleMap(tenantId);
+    const map = await this.loadTenantModuleMap(tenantId, options?.bypassCache ?? false);
     return map.get(moduleId) === 'ENABLED' && this.definitions.has(moduleId);
   }
 
@@ -310,6 +335,9 @@ export class ModuleEngine implements CapabilityAccessorPort {
     const active = await this.isModuleEnabled(tenantId, moduleId);
     if (!active) {
       throw new ModuleDisabledError(moduleId);
+    }
+    if (moduleId !== 'core') {
+      await this.licensing.assertModuleLicensed(tenantId, moduleId);
     }
   }
 
@@ -457,17 +485,93 @@ export class ModuleEngine implements CapabilityAccessorPort {
     return widgets;
   }
 
+  async getWidgetsForContext(
+    ctx: ExecutionContext,
+    companyId?: string | null,
+  ): Promise<Array<ModuleWidgetManifest & { moduleId: string; moduleName: string }>> {
+    const enabledIds = await this.getEnabledModuleIds(ctx.tenantId);
+    const widgets: Array<ModuleWidgetManifest & { moduleId: string; moduleName: string }> = [];
+
+    for (const modId of enabledIds) {
+      const manifest = this.definitions.get(modId)?.manifest;
+      if (!manifest) continue;
+      for (const w of manifest.widgets) {
+        let allowed: boolean;
+        if (companyId && ctx.branchId) {
+          allowed = hasContextualPermission(ctx, {
+            permission: w.requiredPermission,
+            companyId,
+            branchId: ctx.branchId,
+          });
+        } else if (companyId) {
+          const branches = getAuthorizedBranchIds(ctx, w.requiredPermission, companyId);
+          allowed = branches === 'ALL' || branches.length > 0;
+        } else {
+          allowed = hasPermission(ctx.permissions, w.requiredPermission);
+        }
+        if (allowed) {
+          widgets.push({ ...w, moduleId: manifest.id, moduleName: manifest.name });
+        }
+      }
+    }
+    return widgets;
+  }
+
   async getAuthorizedWidgetProviders(
     tenantId: string,
     userPermissions: string[],
+    ctx?: ExecutionContext,
+    companyId?: string,
   ): Promise<DashboardWidgetProviderContract[]> {
     const enabledIds = await this.getEnabledModuleIds(tenantId);
     const list: DashboardWidgetProviderContract[] = [];
     for (const modId of enabledIds) {
       const provider = this.widgetProviders.get(modId);
       if (!provider) continue;
-      const permitted = provider.requiredPermissions.some((p) => hasPermission(userPermissions, p));
+      const permitted =
+        ctx && companyId
+          ? provider.requiredPermissions.some((p) => {
+              if (ctx.branchId) {
+                return hasContextualPermission(ctx, {
+                  permission: p,
+                  companyId,
+                  branchId: ctx.branchId,
+                });
+              }
+              const branches = getAuthorizedBranchIds(ctx, p, companyId);
+              return branches === 'ALL' || branches.length > 0;
+            })
+          : provider.requiredPermissions.some((p) => hasPermission(userPermissions, p));
       if (permitted) {
+        list.push(provider);
+      }
+    }
+    return list;
+  }
+
+  /**
+   * Returns a map of widgetId -> requiredPermission for enabled modules so the Dashboard
+   * can enforce per-widget contextual authorization before exposing KPIs or charts.
+   */
+  async getEnabledWidgetPermissionMap(tenantId: string): Promise<Map<string, string>> {
+    const enabledIds = await this.getEnabledModuleIds(tenantId);
+    const map = new Map<string, string>();
+    for (const modId of enabledIds) {
+      const manifest = this.definitions.get(modId)?.manifest;
+      if (!manifest) continue;
+      for (const w of manifest.widgets) {
+        map.set(w.id, w.requiredPermission);
+      }
+    }
+    return map;
+  }
+
+  async getAuthorizedSearchProviders(tenantId: string): Promise<ModuleSearchProviderContract[]> {
+    const enabledIds = await this.getEnabledModuleIds(tenantId);
+    const list: ModuleSearchProviderContract[] = [];
+    for (const modId of enabledIds) {
+      const provider = this.searchProviders.get(modId);
+      if (provider) {
         list.push(provider);
       }
     }

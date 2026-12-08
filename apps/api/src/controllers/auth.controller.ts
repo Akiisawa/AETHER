@@ -20,6 +20,11 @@ const VerifyMfaSchema = z.object({
   totpCode: z.string().regex(/^\d{6}$/),
 });
 
+const ActivateAccountSchema = z.object({
+  activationToken: z.string().min(20),
+  password: z.string().min(10).max(128),
+});
+
 @ApiTags('Authentication & Sessions')
 @Controller('api/v1/auth')
 export class AuthController {
@@ -41,13 +46,23 @@ export class AuthController {
     return this.platform.core.identity.refreshSession(refreshToken);
   }
 
+  @Post('activate')
+  async activate(@Body() body: unknown, @Req() req: AetherRequest) {
+    const parsed = ActivateAccountSchema.parse(body);
+    return this.platform.core.identity.activateAccount({
+      token: parsed.activationToken,
+      password: parsed.password,
+      ipAddress: req.ip,
+    });
+  }
+
   @ApiBearerAuth()
   @UseGuards(AetherAuthGuard)
   @Get('me')
   async me(@Req() req: AetherRequest) {
     const ctx = req.aetherCtx!;
     const [hierarchy, navigation, enabledModules, license] = await Promise.all([
-      this.platform.core.organization.getHierarchy(ctx.tenantId),
+      this.platform.core.organization.getHierarchyForContext(ctx),
       this.platform.core.moduleEngine.getNavigationForUser(ctx.tenantId, ctx.permissions),
       this.platform.core.moduleEngine.getEnabledModuleIds(ctx.tenantId),
       this.platform.core.licensing.getActiveLicenseStatus(ctx.tenantId),
@@ -95,7 +110,7 @@ export class AuthController {
   @UseGuards(AetherAuthGuard)
   @Get('sessions')
   async sessions(@Req() req: AetherRequest) {
-    return this.platform.core.identity.listSessions(req.aetherCtx!.tenantId);
+    return this.platform.core.identity.listOwnSessions(req.aetherCtx!);
   }
 
   @ApiBearerAuth()

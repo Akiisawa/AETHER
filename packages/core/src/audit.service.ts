@@ -75,7 +75,15 @@ export class AuditService implements AuditWriterPort {
 
   async query(
     tenantId: string,
-    filters: { moduleId?: string; entityType?: string; action?: string; limit?: number; offset?: number } = {},
+    filters: {
+      companyId?: string;
+      companyIds?: string[];
+      moduleId?: string;
+      entityType?: string;
+      action?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
   ): Promise<{ items: AuditLogRecord[]; total: number }> {
     const limit = Math.min(100, Math.max(1, filters.limit ?? 50));
     const offset = Math.max(0, filters.offset ?? 0);
@@ -84,6 +92,16 @@ export class AuditService implements AuditWriterPort {
       const clauses = ['tenant_id = $1'];
       const params: unknown[] = [tenantId];
 
+      if (filters.companyId) {
+        params.push(filters.companyId);
+        clauses.push(`(company_id = $${params.length} OR company_id IS NULL)`);
+      } else if (filters.companyIds) {
+        if (filters.companyIds.length === 0) {
+          return { total: 0, items: [] };
+        }
+        params.push(filters.companyIds);
+        clauses.push(`company_id = ANY($${params.length}::uuid[])`);
+      }
       if (filters.moduleId) {
         params.push(filters.moduleId);
         clauses.push(`module_id = $${params.length}`);

@@ -13,10 +13,16 @@ import {
   verifyTotpCode,
   type JwtClaims,
 } from '@aether/authentication';
-import type { AetherDatabase } from '@aether/database';
+import {
+  assertContextualPermission,
+  hasContextualPermission,
+  type ContextualGrant,
+} from '@aether/authorization';
+import type { AetherDatabase, SqlClient } from '@aether/database';
 import {
   ConflictError,
   DomainRuleError,
+  ForbiddenError,
   NotFoundError,
   UnauthorizedError,
   uuidv7,
@@ -24,6 +30,8 @@ import {
   type ExecutionContext,
 } from '@aether/validation';
 import type { AuditService } from './audit.service.js';
+import type { LicenseService } from './license.service.js';
+import { resolveRuntimeSecret } from './security-policy.js';
 
 export interface AuthConfig {
   jwtSecret: string;
@@ -55,16 +63,19 @@ export class IdentityService {
     private readonly db: AetherDatabase,
     private readonly audit: AuditService,
     cfg?: Partial<AuthConfig>,
+    private readonly licensing?: LicenseService,
   ) {
     this.cfg = {
-      jwtSecret:
-        cfg?.jwtSecret ??
-        process.env.AETHER_JWT_SECRET ??
+      jwtSecret: resolveRuntimeSecret(
+        'AETHER_JWT_SECRET',
+        cfg?.jwtSecret,
         'aether-dev-jwt-secret-change-in-production-32bytes-min',
-      encryptionKey:
-        cfg?.encryptionKey ??
-        process.env.AETHER_ENCRYPTION_KEY ??
+      ),
+      encryptionKey: resolveRuntimeSecret(
+        'AETHER_ENCRYPTION_KEY',
+        cfg?.encryptionKey,
         '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      ),
       accessTtlSeconds: cfg?.accessTtlSeconds ?? Number(process.env.AETHER_JWT_ACCESS_TTL_SECONDS ?? 900),
       refreshTtlSeconds:
         cfg?.refreshTtlSeconds ?? Number(process.env.AETHER_JWT_REFRESH_TTL_SECONDS ?? 604800),
@@ -75,27 +86,66 @@ export class IdentityService {
     return verifyJwt(token, this.cfg.jwtSecret, 'aether-user');
   }
 
-  async getUserPermissions(tenantId: string, userId: string): Promise<string[]> {
+  async getUserGrants(tenantId: string, userId: string): Promise<ContextualGrant[]> {
     return this.db.withTenant(tenantId, async (tx) => {
-      const res = await tx.query<{ permission_code: string; role_code: string }>(
-        `SELECT rp.permission_code, r.code AS role_code
+      const res = await tx.query<{
+        permission_code: string | null;
+        role_code: string;
+        company_id: string | null;
+        branch_id: string | null;
+        department_id: string | null;
+        max_approval_amount: string | null;
+      }>(
+        `SELECT rp.permission_code,
+                r.code AS role_code,
+                ura.company_id,
+                ura.branch_id,
+                ura.department_id,
+                rp.max_approval_amount::text AS max_approval_amount
          FROM identity.user_role_assignments ura
          JOIN identity.roles r ON r.id = ura.role_id AND r.tenant_id = ura.tenant_id
          LEFT JOIN identity.role_permissions rp ON rp.role_id = r.id AND rp.tenant_id = ura.tenant_id
          WHERE ura.tenant_id = $1 AND ura.user_id = $2`,
         [tenantId, userId],
       );
-      const set = new Set<string>();
+
+      const grants: ContextualGrant[] = [];
+      const seen = new Set<string>();
+      const pushUnique = (grant: ContextualGrant) => {
+        const key = `${grant.permissionCode}|${grant.companyId ?? '*'}|${grant.branchId ?? '*'}|${grant.departmentId ?? '*'}|${grant.maxApprovalAmount ?? '*'}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          grants.push(grant);
+        }
+      };
+
       for (const row of res.rows) {
         if (row.role_code === 'TENANT_ADMIN') {
-          set.add('*');
+          pushUnique({
+            permissionCode: '*',
+            companyId: row.company_id,
+            branchId: row.branch_id,
+            departmentId: row.department_id,
+            maxApprovalAmount: null,
+          });
         }
         if (row.permission_code) {
-          set.add(row.permission_code);
+          pushUnique({
+            permissionCode: row.permission_code,
+            companyId: row.company_id,
+            branchId: row.branch_id,
+            departmentId: row.department_id,
+            maxApprovalAmount: row.max_approval_amount,
+          });
         }
       }
-      return Array.from(set);
+      return grants;
     });
+  }
+
+  async getUserPermissions(tenantId: string, userId: string): Promise<string[]> {
+    const grants = await this.getUserGrants(tenantId, userId);
+    return Array.from(new Set(grants.map((g) => g.permissionCode)));
   }
 
   async login(input: {
@@ -136,6 +186,11 @@ export class IdentityService {
     const userId = String(userRow.id);
     const status = String(userRow.status);
 
+    if (status === 'PENDING_ACTIVATION') {
+      throw new UnauthorizedError(
+        'Conta aguardando ativação individual. Utilize o convite de primeiro acesso para definir sua senha.',
+      );
+    }
     if (status !== 'ACTIVE') {
       throw new UnauthorizedError('Conta bloqueada ou inativa. Contate o administrador.');
     }
@@ -294,6 +349,110 @@ export class IdentityService {
     });
   }
 
+  async issueActivationTokenInTransaction(
+    tx: SqlClient,
+    input: { tenantId: string; userId: string; createdBy?: string | null; ttlHours?: number },
+  ): Promise<{ activationToken: string; expiresAt: string }> {
+    const activationToken = generateOpaqueToken(32);
+    const tokenHash = sha256Hex(activationToken);
+    const expiresAt = new Date(Date.now() + (input.ttlHours ?? 24) * 3_600_000).toISOString();
+
+    await tx.query(
+      `INSERT INTO identity.account_activations (id, tenant_id, user_id, token_hash, expires_at, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [uuidv7(), input.tenantId, input.userId, tokenHash, expiresAt, input.createdBy ?? null],
+    );
+
+    return { activationToken, expiresAt };
+  }
+
+  /**
+   * Single-use activation flow for newly provisioned administrators or invited users.
+   * Sets the user's individual strong password and marks the token consumed atomically.
+   */
+  async activateAccount(input: { token: string; password: string; ipAddress?: string }) {
+    const policy = validatePasswordPolicy(input.password);
+    if (!policy.valid) {
+      throw new ValidationError(
+        `Senha não atende à política de segurança: ${policy.violations.join(', ')}`,
+      );
+    }
+
+    const tokenHash = sha256Hex(input.token.trim());
+    const passwordHash = await hashPassword(input.password);
+
+    return this.db.withSystem(async (tx) => {
+      const res = await tx.query<{
+        id: string;
+        tenant_id: string;
+        user_id: string;
+        expires_at: string | Date;
+        used_at: string | Date | null;
+        email: string;
+      }>(
+        `SELECT a.id, a.tenant_id, a.user_id, a.expires_at, a.used_at, u.email
+         FROM identity.account_activations a
+         JOIN identity.users u ON u.id = a.user_id
+         WHERE a.token_hash = $1
+         FOR UPDATE`,
+        [tokenHash],
+      );
+      const row = res.rows[0];
+      if (!row || row.used_at || new Date(row.expires_at).getTime() <= Date.now()) {
+        throw new UnauthorizedError('Token de ativação inválido, expirado ou já utilizado.');
+      }
+
+      const upd = await tx.query(
+        `UPDATE identity.account_activations
+         SET used_at = NOW()
+         WHERE id = $1 AND used_at IS NULL`,
+        [row.id],
+      );
+      if (upd.rowCount === 0) {
+        throw new UnauthorizedError('Token de ativação já utilizado.');
+      }
+
+      await tx.query(
+        `UPDATE identity.users
+         SET password_hash = $2,
+             status = 'ACTIVE',
+             failed_login_attempts = 0,
+             password_changed_at = NOW(),
+             version = version + 1,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [row.user_id, passwordHash],
+      );
+
+      await this.audit.recordInTransaction(tx, {
+        ctx: {
+          tenantId: row.tenant_id,
+          actorUserId: row.user_id,
+          actorEmail: row.email,
+          correlationId: uuidv7(),
+          permissions: [],
+          ipAddress: input.ipAddress,
+        },
+        moduleId: 'identity',
+        action: 'user.activated',
+        entityType: 'User',
+        entityId: row.user_id,
+        afterState: { status: 'ACTIVE', activationId: row.id },
+      });
+
+      return { activated: true, email: row.email, tenantId: row.tenant_id };
+    });
+  }
+
+  async listOwnSessions(ctx: ExecutionContext) {
+    return this.listSessions(ctx.tenantId, ctx.actorUserId);
+  }
+
+  async listTenantSessions(ctx: ExecutionContext) {
+    assertContextualPermission(ctx, { permission: 'core.users.manage' });
+    return this.listSessions(ctx.tenantId);
+  }
+
   async listSessions(tenantId: string, userId?: string) {
     return this.db.withTenant(tenantId, async (tx) => {
       const sql = userId
@@ -321,20 +480,35 @@ export class IdentityService {
 
   async revokeSession(ctx: ExecutionContext, sessionId: string): Promise<void> {
     await this.db.withTenant(ctx.tenantId, async (tx) => {
-      const res = await tx.query(
+      const existing = await tx.query<{ user_id: string; revoked_at: string | null }>(
+        `SELECT user_id, revoked_at FROM identity.sessions
+         WHERE id = $1 AND tenant_id = $2`,
+        [sessionId, ctx.tenantId],
+      );
+      const row = existing.rows[0];
+      if (!row || row.revoked_at) {
+        throw new NotFoundError('Sessão', sessionId);
+      }
+
+      const isSelf = row.user_id === ctx.actorUserId;
+      if (!isSelf && !hasContextualPermission(ctx, { permission: 'core.users.manage' })) {
+        throw new ForbiddenError(
+          'Somente o titular da sessão ou um administrador autorizado pode revogar esta sessão.',
+        );
+      }
+
+      await tx.query(
         `UPDATE identity.sessions SET revoked_at = NOW()
          WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL`,
         [sessionId, ctx.tenantId],
       );
-      if (res.rowCount === 0) {
-        throw new NotFoundError('Sessão', sessionId);
-      }
       await this.audit.recordInTransaction(tx, {
         ctx,
         moduleId: 'identity',
         action: 'session.revoked',
         entityType: 'Session',
         entityId: sessionId,
+        afterState: { targetUserId: row.user_id, selfService: isSelf },
       });
     });
   }
@@ -417,8 +591,22 @@ export class IdentityService {
 
   async createUser(
     ctx: ExecutionContext,
-    input: { email: string; fullName: string; password: string; roleIds: string[]; personId?: string | null },
+    input: {
+      email: string;
+      fullName: string;
+      password: string;
+      roleIds: string[];
+      personId?: string | null;
+      companyId?: string | null;
+      branchId?: string | null;
+      departmentId?: string | null;
+    },
   ) {
+    assertContextualPermission(ctx, {
+      permission: 'core.users.manage',
+      companyId: input.companyId ?? ctx.companyId,
+      branchId: input.branchId ?? ctx.branchId,
+    });
     const policy = validatePasswordPolicy(input.password);
     if (!policy.valid) {
       throw new ValidationError(`Senha não atende à política de segurança: ${policy.violations.join(', ')}`);
@@ -428,7 +616,26 @@ export class IdentityService {
     const passwordHash = await hashPassword(input.password);
     const userId = uuidv7();
 
+    // Check active license maxUsers quota outside tenant write tx (avoids nested PGlite tx)
+    const activeLicense = this.licensing
+      ? await this.licensing.getActiveLicenseStatus(ctx.tenantId)
+      : null;
+
     return this.db.withTenant(ctx.tenantId, async (tx) => {
+      if (activeLicense?.valid && activeLicense.payload) {
+        const countRes = await tx.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt FROM identity.users
+           WHERE tenant_id = $1 AND status IN ('ACTIVE', 'PENDING_ACTIVATION') AND deleted_at IS NULL`,
+          [ctx.tenantId],
+        );
+        const currentUsers = Number(countRes.rows[0]?.cnt ?? '0');
+        if (currentUsers >= activeLicense.payload.maxUsers) {
+          throw new ForbiddenError(
+            `Limite de usuários da licença contratada atingido (${currentUsers}/${activeLicense.payload.maxUsers}). Solicite ampliação à DOT.`,
+          );
+        }
+      }
+
       const dup = await tx.query(
         `SELECT id FROM identity.users WHERE tenant_id = $1 AND LOWER(email) = $2`,
         [ctx.tenantId, emailNorm],
@@ -443,11 +650,17 @@ export class IdentityService {
         [userId, ctx.tenantId, input.personId ?? null, emailNorm, input.fullName, passwordHash],
       );
 
+      // Pin to company/branch ONLY when explicitly specified on user creation;
+      // avoid inadvertently inheriting the creator's active session branch.
+      const scopeCompany = input.companyId ?? null;
+      const scopeBranch = input.branchId ?? null;
+      const scopeDepartment = input.departmentId ?? null;
+
       for (const roleId of input.roleIds) {
         await tx.query(
-          `INSERT INTO identity.user_role_assignments (id, tenant_id, user_id, role_id, company_id)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [uuidv7(), ctx.tenantId, userId, roleId, ctx.companyId ?? null],
+          `INSERT INTO identity.user_role_assignments (id, tenant_id, user_id, role_id, company_id, branch_id, department_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [uuidv7(), ctx.tenantId, userId, roleId, scopeCompany, scopeBranch, scopeDepartment],
         );
       }
 
@@ -457,7 +670,13 @@ export class IdentityService {
         action: 'user.created',
         entityType: 'User',
         entityId: userId,
-        afterState: { email: emailNorm, fullName: input.fullName, roleIds: input.roleIds },
+        afterState: {
+          email: emailNorm,
+          fullName: input.fullName,
+          roleIds: input.roleIds,
+          companyId: scopeCompany,
+          branchId: scopeBranch,
+        },
       });
 
       return { id: userId, email: emailNorm, fullName: input.fullName, status: 'ACTIVE' };
@@ -500,8 +719,15 @@ export class IdentityService {
 
   async createRole(
     ctx: ExecutionContext,
-    input: { code: string; name: string; description?: string; permissions: string[] },
+    input: {
+      code: string;
+      name: string;
+      description?: string;
+      permissions: string[];
+      approvalLimits?: Record<string, string>;
+    },
   ) {
+    assertContextualPermission(ctx, { permission: 'core.users.manage' });
     const id = uuidv7();
     return this.db.withTenant(ctx.tenantId, async (tx) => {
       await tx.query(
@@ -510,10 +736,11 @@ export class IdentityService {
         [id, ctx.tenantId, input.code.toUpperCase(), input.name, input.description ?? null],
       );
       for (const perm of input.permissions) {
+        const maxApproval = input.approvalLimits?.[perm] ?? null;
         await tx.query(
-          `INSERT INTO identity.role_permissions (tenant_id, role_id, permission_code)
-           VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-          [ctx.tenantId, id, perm],
+          `INSERT INTO identity.role_permissions (tenant_id, role_id, permission_code, max_approval_amount)
+           VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+          [ctx.tenantId, id, perm, maxApproval],
         );
       }
       await this.audit.recordInTransaction(tx, {

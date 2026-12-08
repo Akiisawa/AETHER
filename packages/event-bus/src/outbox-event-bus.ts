@@ -7,6 +7,13 @@ import type { AetherDatabase, SqlClient } from '@aether/database';
 import { AetherLogger, globalMetrics } from '@aether/observability';
 import { uuidv7, ValidationError } from '@aether/validation';
 
+export interface EventPayloadValidator {
+  safeParse(data: unknown): {
+    success: boolean;
+    error?: { issues: unknown[] };
+  };
+}
+
 export type EventHandler<TPayload extends Record<string, unknown> = Record<string, unknown>> = (
   event: DomainEventEnvelope<TPayload>,
   tx: SqlClient,
@@ -34,12 +41,22 @@ export interface OutboxPublishInput<TPayload extends Record<string, unknown> = R
   maxAttempts?: number;
 }
 
+export interface DispatchOptions {
+  limit?: number;
+  ignoreBackoff?: boolean;
+  tenantId?: string;
+  workerId?: string;
+  leaseSeconds?: number;
+}
+
 export interface DispatchBatchReport {
   picked: number;
+  recoveredExpiredLeases: number;
   published: number;
   retried: number;
   deadLettered: number;
   skippedIdempotent: number;
+  staleFenceAborts: number;
 }
 
 interface OutboxRow extends Record<string, unknown> {
@@ -58,17 +75,30 @@ interface OutboxRow extends Record<string, unknown> {
   attempts: number;
   max_attempts: number;
   occurred_at: string | Date;
+  was_expired_lease?: boolean;
 }
 
 export class OutboxEventBus {
   private readonly logger = new AetherLogger('aether-event-bus');
   private readonly subscribers: SubscriberRegistration[] = [];
+  private readonly payloadSchemas = new Map<string, EventPayloadValidator>(
+    Object.entries(EVENT_PAYLOAD_SCHEMAS),
+  );
   private moduleEnabledChecker: ModuleEnabledChecker = async () => true;
+  private strictSchemaValidation = false;
 
   constructor(private readonly db: AetherDatabase) {}
 
   setModuleEnabledChecker(checker: ModuleEnabledChecker): void {
     this.moduleEnabledChecker = checker;
+  }
+
+  registerPayloadSchema(eventType: string, schema: EventPayloadValidator): void {
+    this.payloadSchemas.set(eventType, schema);
+  }
+
+  setStrictSchemaValidation(enabled: boolean): void {
+    this.strictSchemaValidation = enabled;
   }
 
   subscribe<TPayload extends Record<string, unknown> = Record<string, unknown>>(
@@ -121,14 +151,16 @@ export class OutboxEventBus {
       });
     }
 
-    const payloadSchema = EVENT_PAYLOAD_SCHEMAS[input.type];
+    const payloadSchema = this.payloadSchemas.get(input.type);
     if (payloadSchema) {
       const parsedPayload = payloadSchema.safeParse(input.payload);
       if (!parsedPayload.success) {
         throw new ValidationError(`Payload inválido para evento ${input.type}`, {
-          issues: parsedPayload.error.issues,
+          issues: parsedPayload.error?.issues ?? [],
         });
       }
+    } else if (this.strictSchemaValidation) {
+      throw new ValidationError(`Schema de payload não registrado para o evento "${input.type}"`);
     }
 
     await tx.query(
@@ -163,43 +195,87 @@ export class OutboxEventBus {
   }
 
   /**
-   * Polls pending/retryable outbox events and delivers them to active module subscribers
-   * with idempotent inbox deduplication, exponential backoff retries, and Dead Letter Queue.
+   * Claims pending/retryable events AND reclaims stuck PROCESSING rows whose lease has expired,
+   * using a unique fencing token (`lease_token`) so stale workers cannot finalize reclaimed work.
    */
-  async dispatchPending(options: { limit?: number; ignoreBackoff?: boolean } = {}): Promise<DispatchBatchReport> {
+  async dispatchPending(options: DispatchOptions = {}): Promise<DispatchBatchReport> {
     const limit = options.limit ?? 50;
+    const workerId = options.workerId ?? `worker-${process.pid}`;
+    const leaseSeconds = Math.max(1, options.leaseSeconds ?? 60);
+    const claimToken = uuidv7();
+
     const report: DispatchBatchReport = {
       picked: 0,
+      recoveredExpiredLeases: 0,
       published: 0,
       retried: 0,
       deadLettered: 0,
       skippedIdempotent: 0,
+      staleFenceAborts: 0,
     };
 
-    const rows = await this.db.withSystem(async (tx) => {
-      const whereTime = options.ignoreBackoff ? '' : 'AND next_attempt_at <= NOW()';
+    const claimQuery = async (tx: SqlClient): Promise<OutboxRow[]> => {
+      const params: unknown[] = [];
+      const tenantFilter = options.tenantId
+        ? (() => {
+            params.push(options.tenantId);
+            return `AND tenant_id = $${params.length}`;
+          })()
+        : '';
+
+      const dueCondition = options.ignoreBackoff
+        ? `(status IN ('PENDING', 'FAILED') OR (status = 'PROCESSING' AND (lease_expires_at IS NULL OR lease_expires_at <= NOW())))`
+        : `((status IN ('PENDING', 'FAILED') AND next_attempt_at <= NOW()) OR (status = 'PROCESSING' AND (lease_expires_at IS NULL OR lease_expires_at <= NOW())))`;
+
+      params.push(limit);
+      const limitParam = `$${params.length}`;
+
       const selected = await tx.query<OutboxRow>(
         `SELECT id, tenant_id, company_id, branch_id, event_type, event_version,
                 source_module, correlation_id, causation_id, payload, metadata,
-                status, attempts, max_attempts, occurred_at
+                status, attempts, max_attempts, occurred_at,
+                (status = 'PROCESSING') AS was_expired_lease
          FROM integration.outbox_events
-         WHERE status IN ('PENDING', 'FAILED') ${whereTime}
+         WHERE ${dueCondition} ${tenantFilter}
          ORDER BY occurred_at ASC
-         LIMIT $1
+         LIMIT ${limitParam}
          FOR UPDATE SKIP LOCKED`,
-        [limit],
+        params,
       );
 
       for (const row of selected.rows) {
         await tx.query(
-          `UPDATE integration.outbox_events SET status = 'PROCESSING' WHERE id = $1`,
-          [row.id],
+          `UPDATE integration.outbox_events
+           SET status = 'PROCESSING',
+               lease_owner = $2,
+               lease_token = $3,
+               lease_expires_at = NOW() + ($4 || ' seconds')::interval
+           WHERE id = $1`,
+          [row.id, workerId, claimToken, String(leaseSeconds)],
         );
       }
+
       return selected.rows;
-    });
+    };
+
+    const rows = options.tenantId
+      ? await this.db.withTenant(options.tenantId, claimQuery)
+      : await this.db.withSystem(claimQuery);
 
     report.picked = rows.length;
+    report.recoveredExpiredLeases = rows.filter((r) => Boolean(r.was_expired_lease)).length;
+
+    if (report.recoveredExpiredLeases > 0) {
+      globalMetrics.incCounter(
+        'aether_outbox_leases_recovered_total',
+        { worker_id: workerId },
+        report.recoveredExpiredLeases,
+      );
+      this.logger.warn('Recovered stuck PROCESSING outbox events via expired lease', {
+        workerId,
+        recoveredExpiredLeases: report.recoveredExpiredLeases,
+      });
+    }
 
     for (const row of rows) {
       const payloadObj =
@@ -233,6 +309,15 @@ export class OutboxEventBus {
 
         try {
           const outcome = await this.db.withTenant(envelope.tenantId, async (tenantTx) => {
+            // Re-verify fencing token inside transaction before executing side effects
+            const leaseCheck = await tenantTx.query<{ lease_token: string | null }>(
+              `SELECT lease_token FROM integration.outbox_events WHERE id = $1 AND tenant_id = $2`,
+              [envelope.id, envelope.tenantId],
+            );
+            if (leaseCheck.rows[0]?.lease_token !== claimToken) {
+              return 'STALE_FENCE' as const;
+            }
+
             const existing = await tenantTx.query<{ id: string }>(
               `SELECT id FROM integration.processed_events
                WHERE tenant_id = $1 AND consumer_module = $2 AND event_id = $3`,
@@ -262,6 +347,9 @@ export class OutboxEventBus {
 
           if (outcome === 'SKIPPED_IDEMPOTENT') {
             report.skippedIdempotent += 1;
+          } else if (outcome === 'STALE_FENCE') {
+            report.staleFenceAborts += 1;
+            break;
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -276,29 +364,47 @@ export class OutboxEventBus {
       }
 
       if (failures.length === 0) {
-        await this.db.withSystem(async (tx) => {
-          await tx.query(
+        const finalized = await this.db.withTenant(envelope.tenantId, async (tx) => {
+          const res = await tx.query(
             `UPDATE integration.outbox_events
-             SET status = 'PUBLISHED', published_at = NOW(), last_error = NULL
-             WHERE id = $1`,
-            [row.id],
+             SET status = 'PUBLISHED',
+                 published_at = NOW(),
+                 last_error = NULL,
+                 lease_owner = NULL,
+                 lease_token = NULL,
+                 lease_expires_at = NULL
+             WHERE id = $1 AND tenant_id = $2 AND lease_token = $3`,
+            [row.id, envelope.tenantId, claimToken],
           );
+          return res.rowCount;
         });
-        report.published += 1;
-        globalMetrics.incCounter('aether_outbox_published_total', { event_type: envelope.type });
+
+        if (finalized > 0) {
+          report.published += 1;
+          globalMetrics.incCounter('aether_outbox_published_total', { event_type: envelope.type });
+        } else {
+          report.staleFenceAborts += 1;
+        }
       } else {
         const nextAttempts = Number(row.attempts) + 1;
         const maxAttempts = Number(row.max_attempts);
         const combinedError = failures.map((f) => `[${f.consumerModule}] ${f.error}`).join('; ');
 
         if (nextAttempts >= maxAttempts) {
-          await this.db.withSystem(async (tx) => {
-            await tx.query(
+          const deadLettered = await this.db.withTenant(envelope.tenantId, async (tx) => {
+            const upd = await tx.query(
               `UPDATE integration.outbox_events
-               SET status = 'DEAD_LETTER', attempts = $2, last_error = $3
-               WHERE id = $1`,
-              [row.id, nextAttempts, combinedError],
+               SET status = 'DEAD_LETTER',
+                   attempts = $3,
+                   last_error = $4,
+                   lease_owner = NULL,
+                   lease_token = NULL,
+                   lease_expires_at = NULL
+               WHERE id = $1 AND tenant_id = $2 AND lease_token = $5`,
+              [row.id, envelope.tenantId, nextAttempts, combinedError, claimToken],
             );
+            if (upd.rowCount === 0) return 0;
+
             for (const f of failures) {
               await tx.query(
                 `INSERT INTO integration.dead_letter_events (
@@ -317,29 +423,86 @@ export class OutboxEventBus {
                 ],
               );
             }
+            return 1;
           });
-          report.deadLettered += 1;
-          globalMetrics.incCounter('aether_outbox_dlq_total', { event_type: envelope.type });
+          if (deadLettered > 0) {
+            report.deadLettered += 1;
+            globalMetrics.incCounter('aether_outbox_dlq_total', { event_type: envelope.type });
+          } else {
+            report.staleFenceAborts += 1;
+          }
         } else {
           const backoffSeconds = Math.min(300, 2 ** nextAttempts);
-          await this.db.withSystem(async (tx) => {
-            await tx.query(
+          const retried = await this.db.withTenant(envelope.tenantId, async (tx) => {
+            const upd = await tx.query(
               `UPDATE integration.outbox_events
                SET status = 'FAILED',
-                   attempts = $2,
-                   last_error = $3,
-                   next_attempt_at = NOW() + ($4 || ' seconds')::interval
-               WHERE id = $1`,
-              [row.id, nextAttempts, combinedError, String(backoffSeconds)],
+                   attempts = $3,
+                   last_error = $4,
+                   next_attempt_at = NOW() + ($5 || ' seconds')::interval,
+                   lease_owner = NULL,
+                   lease_token = NULL,
+                   lease_expires_at = NULL
+               WHERE id = $1 AND tenant_id = $2 AND lease_token = $6`,
+              [row.id, envelope.tenantId, nextAttempts, combinedError, String(backoffSeconds), claimToken],
             );
+            return upd.rowCount;
           });
-          report.retried += 1;
-          globalMetrics.incCounter('aether_outbox_retried_total', { event_type: envelope.type });
+          if (retried > 0) {
+            report.retried += 1;
+            globalMetrics.incCounter('aether_outbox_retried_total', { event_type: envelope.type });
+          } else {
+            report.staleFenceAborts += 1;
+          }
         }
       }
     }
 
     return report;
+  }
+
+  async listDeadLetters(tenantId: string, limit = 50): Promise<
+    Array<{
+      id: string;
+      outboxEventId: string;
+      eventType: string;
+      consumerModule: string;
+      errorMessage: string;
+      attempts: number;
+      failedAt: string;
+      replayedAt: string | null;
+    }>
+  > {
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    return this.db.withTenant(tenantId, async (tx) => {
+      const res = await tx.query<{
+        id: string;
+        outbox_event_id: string;
+        event_type: string;
+        consumer_module: string;
+        error_message: string;
+        attempts: number;
+        created_at: string | Date;
+        replayed_at: string | Date | null;
+      }>(
+        `SELECT id, outbox_event_id, event_type, consumer_module, error_message, attempts, created_at, replayed_at
+         FROM integration.dead_letter_events
+         WHERE tenant_id = $1
+         ORDER BY created_at DESC
+         LIMIT $2`,
+        [tenantId, safeLimit],
+      );
+      return res.rows.map((r) => ({
+        id: String(r.id),
+        outboxEventId: String(r.outbox_event_id),
+        eventType: String(r.event_type),
+        consumerModule: String(r.consumer_module),
+        errorMessage: String(r.error_message),
+        attempts: Number(r.attempts),
+        failedAt: new Date(r.created_at).toISOString(),
+        replayedAt: r.replayed_at ? new Date(r.replayed_at).toISOString() : null,
+      }));
+    });
   }
 
   async replayDeadLetter(tenantId: string, deadLetterId: string): Promise<void> {
@@ -354,40 +517,58 @@ export class OutboxEventBus {
         throw new ValidationError('Evento em Dead Letter Queue não encontrado');
       }
       await tx.query(
-        `UPDATE integration.dead_letter_events SET replayed_at = NOW() WHERE id = $1`,
-        [deadLetterId],
+        `UPDATE integration.dead_letter_events SET replayed_at = NOW() WHERE id = $1 AND tenant_id = $2`,
+        [deadLetterId, tenantId],
       );
       await tx.query(
         `UPDATE integration.outbox_events
-         SET status = 'PENDING', attempts = 0, next_attempt_at = NOW(), last_error = NULL
-         WHERE id = $1`,
-        [outboxId],
+         SET status = 'PENDING',
+             attempts = 0,
+             next_attempt_at = NOW(),
+             last_error = NULL,
+             lease_owner = NULL,
+             lease_token = NULL,
+             lease_expires_at = NULL
+         WHERE id = $1 AND tenant_id = $2`,
+        [outboxId, tenantId],
       );
     });
   }
 
   async getStats(tenantId: string): Promise<{
     pending: number;
+    processing: number;
+    expiredLeases: number;
     published: number;
     failed: number;
     deadLetter: number;
     processedCount: number;
   }> {
     return this.db.withTenant(tenantId, async (tx) => {
-      const outbox = await tx.query<{ status: string; cnt: string }>(
-        `SELECT status, COUNT(*)::text AS cnt
-         FROM integration.outbox_events
-         WHERE tenant_id = $1
-         GROUP BY status`,
-        [tenantId],
-      );
-      const processed = await tx.query<{ cnt: string }>(
-        `SELECT COUNT(*)::text AS cnt FROM integration.processed_events WHERE tenant_id = $1`,
-        [tenantId],
-      );
+      const [outbox, expiredRes, processed] = await Promise.all([
+        tx.query<{ status: string; cnt: string }>(
+          `SELECT status, COUNT(*)::text AS cnt
+           FROM integration.outbox_events
+           WHERE tenant_id = $1
+           GROUP BY status`,
+          [tenantId],
+        ),
+        tx.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt
+           FROM integration.outbox_events
+           WHERE tenant_id = $1 AND status = 'PROCESSING' AND (lease_expires_at IS NULL OR lease_expires_at <= NOW())`,
+          [tenantId],
+        ),
+        tx.query<{ cnt: string }>(
+          `SELECT COUNT(*)::text AS cnt FROM integration.processed_events WHERE tenant_id = $1`,
+          [tenantId],
+        ),
+      ]);
       const counts = new Map(outbox.rows.map((r) => [r.status, Number(r.cnt)]));
       return {
         pending: counts.get('PENDING') ?? 0,
+        processing: counts.get('PROCESSING') ?? 0,
+        expiredLeases: Number(expiredRes.rows[0]?.cnt ?? '0'),
         published: counts.get('PUBLISHED') ?? 0,
         failed: counts.get('FAILED') ?? 0,
         deadLetter: counts.get('DEAD_LETTER') ?? 0,

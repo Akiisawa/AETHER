@@ -22,9 +22,12 @@ export class DashboardController {
 
   @Get('widgets')
   @RequirePermission('dashboard.executive.read')
-  widgets(@Req() req: AetherRequest) {
+  widgets(@Req() req: AetherRequest, @Query('companyId') companyId?: string) {
     const ctx = req.aetherCtx!;
-    return this.platform.core.moduleEngine.getWidgetsForUser(ctx.tenantId, ctx.permissions);
+    return this.platform.core.moduleEngine.getWidgetsForContext(
+      ctx,
+      companyId ?? ctx.companyId,
+    );
   }
 
   @Get('executive')

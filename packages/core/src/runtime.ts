@@ -1,6 +1,7 @@
 import { CAPABILITIES, type FinancialCostCentersContract } from '@aether/contracts';
 import type { AetherDatabase } from '@aether/database';
 import { OutboxEventBus } from '@aether/event-bus';
+import { ForbiddenError } from '@aether/validation';
 import { AuditService } from './audit.service.js';
 import { DotConsoleService } from './dot-console.service.js';
 import { IdentityService, type AuthConfig } from './identity.service.js';
@@ -41,13 +42,19 @@ export class AetherCoreRuntime {
       this.licensing,
     );
     this.organization = new OrganizationService(db, this.audit);
-    this.identity = new IdentityService(db, this.audit, options?.auth);
+    this.identity = new IdentityService(db, this.audit, options?.auth, this.licensing);
     this.shared = new SharedCoreService(db, this.audit, this.moduleEngine);
     this.dotConsole = new DotConsoleService(db, this.licensing, this.moduleEngine, options?.dotJwtSecret);
 
     // Core provides shared organizational cost centers capability to any module that requests it
     const costCentersContract: FinancialCostCentersContract = {
       listActiveCostCenters: async (ctx, companyId) => {
+        if (ctx.grants) {
+          const allowed = ctx.grants.some((g) => !g.companyId || g.companyId === companyId);
+          if (!allowed) {
+            throw new ForbiddenError('Escopo organizacional insuficiente para consultar centros de custo desta empresa');
+          }
+        }
         const list = await this.organization.listCostCenters(ctx.tenantId, companyId);
         return list.filter((c) => c.isActive);
       },

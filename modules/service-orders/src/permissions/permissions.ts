@@ -1,0 +1,26 @@
+export const ServiceOrderPermissions = [
+  { code: 'os.orders.read', description: 'Visualizar ordens de serviço, cronograma e detalhes operacionais' },
+  { code: 'os.orders.create', description: 'Abrir novas ordens de serviço e sub-ordens' },
+  { code: 'os.orders.submit', description: 'Submeter rascunhos de OS para análise' },
+  { code: 'os.orders.plan', description: 'Planejar etapas, atividades, dependências, equipe e revisões de escopo' },
+  { code: 'os.orders.approve', description: 'Aprovar baseline e aditivos/revisões de escopo da OS' },
+  { code: 'os.orders.release', description: 'Liberar ordem de serviço para execução em campo ou fábrica' },
+  { code: 'os.orders.start', description: 'Iniciar execução real da ordem de serviço' },
+  { code: 'os.orders.supervise', description: 'Supervisionar execução, pausas, retomadas e envio para inspeção' },
+  { code: 'os.orders.close', description: 'Executar encerramento operacional formal da OS com verificação de gates' },
+  { code: 'os.orders.cancel', description: 'Cancelar ordem de serviço preservando histórico e custos realizados' },
+  { code: 'os.orders.reopen', description: 'Reabrir ordem de serviço encerrada com auditoria e preservação do fechamento anterior' },
+  { code: 'os.types.manage', description: 'Configurar modelos, versões e gates de tipos de ordem de serviço' },
+  { code: 'os.time.record', description: 'Registrar apontamentos individuais e coletivos de horas na OS' },
+  { code: 'os.time.approve', description: 'Aprovar e revisar apontamentos de horas apropriando custo na OS' },
+  { code: 'os.materials.manage', description: 'Planejar materiais, requisitar ao almoxarifado e registrar consumo manual' },
+  { code: 'os.rdo.manage', description: 'Emitir RDOs, gerenciar documentos técnicos e revisões de desenhos' },
+  { code: 'os.quality.manage', description: 'Executar checklists operacionais e emitir APR / Permissões de Trabalho' },
+  { code: 'os.quality.approve', description: 'Registrar pareceres de inspeção técnica e verificar/encerrar não conformidades' },
+  { code: 'os.measurements.manage', description: 'Cadastrar itens contratuais mensuráveis da OS' },
+  { code: 'os.measurements.approve', description: 'Aprovar boletins de medição contratuais com trava de saldo' },
+  { code: 'os.costs.read', description: 'Visualizar custos realizados, orçamento, receita medida e margem operacional da OS' },
+  { code: 'os.costs.manage', description: 'Lançar custos diretos de equipamento, terceiros, despesas e indiretos na OS' },
+] as const;
+
+export type ServiceOrderPermission = (typeof ServiceOrderPermissions)[number]['code'];

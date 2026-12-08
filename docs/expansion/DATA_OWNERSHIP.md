@@ -1,0 +1,20 @@
+# Autoridade de escrita e referências históricas
+
+| Registro canônico | Proprietário e granularidade | Acesso de outros módulos e comportamento histórico |
+|---|---|---|
+| Tenant, empresa, filial, unidade, departamento e centro de custo | Core, dimensão com código estável. `core.companies`, `branches`, `departments`, `cost_centers` | Porta organizacional valida filiação. Salvar ID e denominação vigente no documento aprovado |
+| Identidade civil de pessoa ou contraparte | Core `core.people` por tenant. Habilitações comerciais e vínculos são contextos distintos | RH solicita localizar/criar pessoa por porta transacional. Contratante, dono de material e fornecedor referenciam pessoa identificável com papel próprio |
+| Usuário, papel, sessão | Identity | Elo opcional entre colaborador e usuário, parceiros/operadores externos podem existir sem vínculo. Escopo provado no backend |
+| Arquivo físico e metadados comuns | Core `stored_files` para metadados, serviço de armazenamento autorizado para bytes | Domínio mantém classe, vínculo, versão, validade, sigilo e revisão utilizada. Link temporal após autorizar objeto |
+| Vínculo, contrato, salário, lotação e equipe laboral | RH, por vínculo e vigência | OS recebe ID opaco, nome de exibição, especialidade e janela de disponibilidade. Custo autorizado em snapshot, sem decomposição salarial |
+| Ponto, ausência, qualificação, ASO, benefício e folha | RH, por empregado, período e finalidade | Expor situação operacional mínima. Estoque fornece entrega original de EPI. Nenhum consumidor pode editar prontuário, assiduidade ou folha |
+| Material, atributos, unidade/conversão, localização, lote/série, propriedade e avaliação | Almoxarifado, por material e dimensão de estoque | OS guarda previsão, ID e instantâneo descritivo. Cliente ou contrato proprietário acompanha uma transferência física |
+| Recebimento, requisição atendida, reserva, entrega, consumo, devolução, inventário | Almoxarifado, comandos por documento/linha e livro imutável | A solicitação de necessidade nasce na OS e a requisição de estoque nasce no Almoxarifado. Ligação por chave de origem/linha. Consumo confirmado gera custo apropriável |
+| Ferramenta, cautela, cadeia de custódia e ficha de EPI | Almoxarifado, por item serializado ou quantidade/lote e termo | RH e OS consultam pendência. Assinatura e retificação ficam no original. Em desligamento, supervisor organiza devolução |
+| OS, equipe de execução, recurso manual, plano, RDO, hora, medição técnica, aprovação de entrega | OS por ordem, revisão, atividade e profissional | RH planeja oferta, OS compromete capacidade. Vínculo posterior de recurso manual é datado e conserva denominação anterior |
+| Custos e resultado operacional | OS por origem + linha + revisão + componente | Material realizado vem de consumo/perda confirmados. Mão de obra vem de apontamento aprovado × taxa congelada. Financeiro concilia pagamentos que liquidam títulos preexistentes |
+| Obrigação, recebível, conta, liquidação, estorno e razão financeiro | Financeiro | Vincular ao fato de origem e respeitar alçada. Recebido/faturado somente por confirmação do proprietário competente |
+| Auditoria, mensagens e aprovação de reconciliação | Auditoria/Integração compartilham infraestrutura. O domínio dono da decisão assina seus efeitos | Outbox na transação de origem, inbox no destino, relatório por tenant. Preservar a relação entre original e compensação |
+| Cartão, gráfico ou exportação | Fonte do domínio calcula. Dashboard compõe | Projeção reconstruível com marca de atualização e permissões do usuário. Ocultar fonte inativa e invalidar caches de sessão |
+
+IDs externos entre módulos são referências lógicas com tipo, proprietário, tenant, empresa, identificador e revisão. A consulta ao proprietário verifica existência e escopo no momento da vinculação. Dentro do próprio domínio usar FKs compostas. Mudança de nome, salário ou custo unitário afeta novas decisões pela vigência. Documento encerrado continua legível através de snapshot, versão e trilha.

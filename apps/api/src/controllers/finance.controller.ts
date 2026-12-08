@@ -17,16 +17,19 @@ const CreateBankAccountSchema = z.object({
   bankName: z.string().min(2).max(120),
   agency: z.string().optional(),
   accountNumber: z.string().optional(),
+  currency: z.string().length(3).optional(),
   openingBalance: z.string().optional(),
 });
 
 const CreatePayableSchema = z.object({
   companyId: z.string().uuid(),
+  branchId: z.string().uuid().nullable().optional(),
   description: z.string().min(3).max(240),
   counterpartyName: z.string().min(2).max(200),
   categoryId: z.string().uuid(),
   bankAccountId: z.string().uuid().nullable().optional(),
   amount: PositiveDecimalAmountSchema,
+  currency: z.string().length(3).optional(),
   issueDate: IsoDateSchema,
   dueDate: IsoDateSchema,
   allocations: z
@@ -134,15 +137,23 @@ export class FinanceController {
   async payPayable(@Param('id') id: string, @Body() body: unknown, @Req() req: AetherRequest) {
     const parsed = z.object({ bankAccountId: z.string().uuid().optional() }).parse(body ?? {});
     const res = await this.platform.finance.payPayable(req.aetherCtx!, id, parsed);
-    await this.platform.core.eventBus.dispatchPending({ limit: 20 });
+    await this.platform.core.eventBus.dispatchPending({
+      tenantId: req.aetherCtx!.tenantId,
+      limit: 20,
+    });
     return res;
   }
 
   @Post('payables/:id/reverse')
   @RequirePermission('finance.payables.reverse')
-  reversePayable(@Param('id') id: string, @Body() body: unknown, @Req() req: AetherRequest) {
+  async reversePayable(@Param('id') id: string, @Body() body: unknown, @Req() req: AetherRequest) {
     const { justification } = z.object({ justification: z.string().min(10).max(400) }).parse(body);
-    return this.platform.finance.reversePayable(req.aetherCtx!, id, justification);
+    const res = await this.platform.finance.reversePayable(req.aetherCtx!, id, justification);
+    await this.platform.core.eventBus.dispatchPending({
+      tenantId: req.aetherCtx!.tenantId,
+      limit: 20,
+    });
+    return res;
   }
 
   @Get('receivables')

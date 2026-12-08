@@ -2,6 +2,9 @@ import { hashPassword } from '@aether/authentication';
 import { AetherLogger } from '@aether/observability';
 import { uuidv7, type ExecutionContext } from '@aether/validation';
 import type { AetherPlatform } from './platform.provider.js';
+import { seedIndustrialHrExpansion } from './seed-hr-industrial.js';
+import { seedIndustrialInventory } from './seed-inventory.js';
+import { seedIndustrialServiceOrders } from './seed-service-orders.js';
 
 const logger = new AetherLogger('aether-seed');
 
@@ -35,7 +38,7 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
         code: 'GROWTH_OPERATIONS',
         name: 'AETHER Growth Operations',
         desc: 'Operações empresariais integradas com RH, Financeiro e integrações assíncronas.',
-        modules: ['dashboard', 'human-resources', 'finance'],
+        modules: ['dashboard', 'human-resources', 'finance', 'inventory', 'service-orders'],
         maxUsers: 100,
         price: '3890.0000',
       },
@@ -75,7 +78,7 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
         tenantId: existing.id,
         environment: 'CLOUD',
         planCode: 'ENTERPRISE_MODULAR',
-        modules: ['dashboard', 'human-resources', 'finance'],
+        modules: ['dashboard', 'human-resources', 'finance', 'inventory', 'service-orders'],
         maxUsers: 150,
         validityDays: 365,
         gracePeriodDays: 15,
@@ -86,14 +89,88 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
       });
     }
 
-    const comp = await db.withTenant(existing.id, async (tx) => {
-      const r = await tx.query<{ id: string }>(
+    // Ensure granular HR permissions introduced in P0-2 / P0-7 are attached to seeded HR_MANAGER
+    await db.withTenant(existing.id, async (tx) => {
+      const hrRoleRes = await tx.query<{ id: string }>(
+        `SELECT id FROM identity.roles WHERE tenant_id = $1 AND code = 'HR_MANAGER' LIMIT 1`,
+        [existing.id],
+      );
+      if (hrRoleRes.rows[0]) {
+        for (const permCode of [
+          'hr.directory.read',
+          'hr.pii.read',
+          'hr.salary.read',
+          'hr.payroll-rules.manage',
+          'hr.teams.manage',
+          'hr.qualifications.manage',
+          'hr.benefits.manage',
+        ]) {
+          await tx.query(
+            `INSERT INTO identity.role_permissions (tenant_id, role_id, permission_code)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+            [existing.id, hrRoleRes.rows[0].id, permCode],
+          );
+        }
+      }
+    });
+
+    const compInfo = await db.withTenant(existing.id, async (tx) => {
+      const compRes = await tx.query<{ id: string }>(
         `SELECT id FROM core.companies WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
         [existing.id],
       );
-      return r.rows[0]?.id ?? '';
+      const companyId = compRes.rows[0]?.id ?? '';
+      const branchesRes = await tx.query<{ id: string; is_headquarters: boolean }>(
+        `SELECT id, is_headquarters FROM core.branches WHERE tenant_id = $1 AND company_id = $2 ORDER BY is_headquarters DESC`,
+        [existing.id, companyId],
+      );
+      const adminRes = await tx.query<{ id: string; email: string }>(
+        `SELECT id, email FROM identity.users WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
+        [existing.id],
+      );
+      const ccRes = await tx.query<{ id: string; code: string }>(
+        `SELECT id, code FROM core.cost_centers WHERE tenant_id = $1 AND company_id = $2 AND code IN ('CC-100', 'CC-200')`,
+        [existing.id, companyId],
+      );
+      return {
+        companyId,
+        hqBranchId: branchesRes.rows[0]?.id ?? '',
+        secondBranchId: branchesRes.rows[1]?.id ?? null,
+        adminId: adminRes.rows[0]?.id ?? '',
+        adminEmail: adminRes.rows[0]?.email ?? 'admin@apexindustrial.com.br',
+        ccOpsId: ccRes.rows.find((c) => c.code === 'CC-200')?.id ?? null,
+        ccEngId: ccRes.rows.find((c) => c.code === 'CC-100')?.id ?? null,
+      };
     });
-    return { seeded: false, tenantId: existing.id, companyId: comp };
+
+    if (compInfo.companyId && compInfo.adminId) {
+      const seedCtx: ExecutionContext = {
+        tenantId: existing.id,
+        companyId: compInfo.companyId,
+        branchId: compInfo.hqBranchId || null,
+        actorUserId: compInfo.adminId,
+        actorEmail: compInfo.adminEmail,
+        correlationId: uuidv7(),
+        permissions: ['*'],
+      };
+      await seedIndustrialHrExpansion(platform, seedCtx, {
+        companyId: compInfo.companyId,
+      });
+      await seedIndustrialInventory(platform, seedCtx, {
+        companyId: compInfo.companyId,
+        branchHqId: compInfo.hqBranchId,
+        branchCampinasId: compInfo.secondBranchId,
+        costCenterOpsId: compInfo.ccOpsId,
+      });
+      await seedIndustrialServiceOrders(platform, seedCtx, {
+        companyId: compInfo.companyId,
+        branchHqId: compInfo.hqBranchId,
+        costCenterOpsId: compInfo.ccOpsId,
+        costCenterEngId: compInfo.ccEngId,
+      });
+    }
+
+    return { seeded: false, tenantId: existing.id, companyId: compInfo.companyId };
   }
 
   // 2. Provision Demo Enterprise Tenant: Apex Industrial & Engenharia
@@ -106,7 +183,7 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
     adminEmail: 'admin@apexindustrial.com.br',
     adminName: 'Henrique Vasconcelos',
     adminPassword: 'Aether#2026!',
-    modules: ['dashboard', 'human-resources', 'finance'],
+    modules: ['dashboard', 'human-resources', 'finance', 'inventory', 'service-orders'],
     maxUsers: 150,
     planCode: 'ENTERPRISE_MODULAR',
   });
@@ -136,7 +213,7 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
   await core.moduleEngine.enableModule(ctx, 'finance');
 
   // Secondary Branch, Departments & Cost Centers
-  await core.organization.createBranch(ctx, {
+  const branchCampinas = await core.organization.createBranch(ctx, {
     companyId: provisioned.companyId,
     code: 'FIL-CPS',
     name: 'Unidade Industrial Campinas',
@@ -197,7 +274,10 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
     description: 'Acesso completo ao módulo RH e indicadores executivos',
     permissions: [
       'dashboard.executive.read',
+      'hr.directory.read',
       'hr.employees.read',
+      'hr.pii.read',
+      'hr.salary.read',
       'hr.employees.create',
       'hr.employees.update',
       'hr.employees.terminate',
@@ -207,6 +287,7 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
       'hr.payroll.read',
       'hr.payroll.manage',
       'hr.payroll.approve',
+      'hr.payroll-rules.manage',
       'hr.analytics.read',
     ],
   });
@@ -577,6 +658,23 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
          ($3, $2, 'finance', 'warning', 'Título CP acima da alçada aguardando aprovação', 'Fornecedor Siemens Infraestrutura (R$ 92.400,00) aguarda aprovação no Contas a Pagar.', '/finance/payables')`,
       [uuidv7(), provisioned.tenantId, uuidv7()],
     );
+  });
+
+  // 7. Seed Industrial HR Expansion, Warehouse (Almoxarifado) & Service Orders (Ordens de Serviço)
+  await seedIndustrialHrExpansion(platform, ctx, {
+    companyId: provisioned.companyId,
+  });
+  await seedIndustrialInventory(platform, ctx, {
+    companyId: provisioned.companyId,
+    branchHqId: provisioned.branchId,
+    branchCampinasId: branchCampinas.id,
+    costCenterOpsId: ccOps.id,
+  });
+  await seedIndustrialServiceOrders(platform, ctx, {
+    companyId: provisioned.companyId,
+    branchHqId: provisioned.branchId,
+    costCenterOpsId: ccOps.id,
+    costCenterEngId: ccEng.id,
   });
 
   // Unused variable guard

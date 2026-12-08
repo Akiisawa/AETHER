@@ -20,6 +20,8 @@
     "@aether/module-dashboard": "workspace:*",
     "@aether/module-finance": "workspace:*",
     "@aether/module-human-resources": "workspace:*",
+    "@aether/module-inventory": "workspace:*",
+    "@aether/module-service-orders": "workspace:*",
     "@aether/observability": "workspace:*",
     "@aether/validation": "workspace:*",
     "@nestjs/common": "^11.1.0",

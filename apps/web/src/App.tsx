@@ -14,6 +14,25 @@ import { FinanceReceivablesPage } from './pages/FinanceReceivablesPage';
 import { HrEmployeesPage } from './pages/HrEmployeesPage';
 import { HrLeavesPage } from './pages/HrLeavesPage';
 import { HrPayrollPage } from './pages/HrPayrollPage';
+import { HrBenefitsPage } from './pages/hr/HrBenefitsPage';
+import { HrPortalPage } from './pages/hr/HrPortalPage';
+import { HrQualificationsPage } from './pages/hr/HrQualificationsPage';
+import { HrSchedulesPage } from './pages/hr/HrSchedulesPage';
+import { HrTeamsPage } from './pages/hr/HrTeamsPage';
+import { InventoryBalancesPage } from './pages/inventory/InventoryBalancesPage';
+import { InventoryCountsPage } from './pages/inventory/InventoryCountsPage';
+import { InventoryCustodyPage } from './pages/inventory/InventoryCustodyPage';
+import { InventoryDashboardPage } from './pages/inventory/InventoryDashboardPage';
+import { InventoryMaterialsPage } from './pages/inventory/InventoryMaterialsPage';
+import { InventoryMovementsPage } from './pages/inventory/InventoryMovementsPage';
+import { InventoryReceiptsPage } from './pages/inventory/InventoryReceiptsPage';
+import { InventoryRequisitionsPage } from './pages/inventory/InventoryRequisitionsPage';
+import { InventoryWarehousesPage } from './pages/inventory/InventoryWarehousesPage';
+import { ServiceOrderDetailPage } from './pages/service-orders/ServiceOrderDetailPage';
+import { ServiceOrdersCalendarPage } from './pages/service-orders/ServiceOrdersCalendarPage';
+import { ServiceOrdersDashboardPage } from './pages/service-orders/ServiceOrdersDashboardPage';
+import { ServiceOrdersKanbanPage } from './pages/service-orders/ServiceOrdersKanbanPage';
+import { ServiceOrdersListPage } from './pages/service-orders/ServiceOrdersListPage';
 import { LoginPage } from './pages/LoginPage';
 import { useSessionStore } from './store/session.store';
 
@@ -103,6 +122,26 @@ function AuthenticatedApp() {
           element={has('human-resources') ? <HrLeavesPage /> : <ModuleDisabledFallback moduleName="Recursos Humanos" />}
         />
         <Route
+          path="/hr/teams"
+          element={has('human-resources') ? <HrTeamsPage /> : <ModuleDisabledFallback moduleName="Recursos Humanos" />}
+        />
+        <Route
+          path="/hr/schedules"
+          element={has('human-resources') ? <HrSchedulesPage /> : <ModuleDisabledFallback moduleName="Recursos Humanos" />}
+        />
+        <Route
+          path="/hr/qualifications"
+          element={has('human-resources') ? <HrQualificationsPage /> : <ModuleDisabledFallback moduleName="Recursos Humanos" />}
+        />
+        <Route
+          path="/hr/benefits"
+          element={has('human-resources') ? <HrBenefitsPage /> : <ModuleDisabledFallback moduleName="Recursos Humanos" />}
+        />
+        <Route
+          path="/hr/portal"
+          element={has('human-resources') ? <HrPortalPage /> : <ModuleDisabledFallback moduleName="Recursos Humanos" />}
+        />
+        <Route
           path="/finance/payables"
           element={has('finance') ? <FinancePayablesPage /> : <ModuleDisabledFallback moduleName="Financeiro" />}
         />
@@ -121,6 +160,62 @@ function AuthenticatedApp() {
         <Route
           path="/finance/integrations/hr"
           element={has('finance') ? <FinanceHrIntegrationPage /> : <ModuleDisabledFallback moduleName="Financeiro" />}
+        />
+        <Route
+          path="/inventory/dashboard"
+          element={has('inventory') ? <InventoryDashboardPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/materials"
+          element={has('inventory') ? <InventoryMaterialsPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/warehouses"
+          element={has('inventory') ? <InventoryWarehousesPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/balances"
+          element={has('inventory') ? <InventoryBalancesPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/receipts"
+          element={has('inventory') ? <InventoryReceiptsPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/requisitions"
+          element={has('inventory') ? <InventoryRequisitionsPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/movements"
+          element={has('inventory') ? <InventoryMovementsPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/custody"
+          element={has('inventory') ? <InventoryCustodyPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/inventory/counts"
+          element={has('inventory') ? <InventoryCountsPage /> : <ModuleDisabledFallback moduleName="Almoxarifado" />}
+        />
+        <Route
+          path="/service-orders/dashboard"
+          element={has('service-orders') ? <ServiceOrdersDashboardPage /> : <ModuleDisabledFallback moduleName="Ordens de Serviço" />}
+        />
+        <Route
+          path="/service-orders/list"
+          element={has('service-orders') ? <ServiceOrdersListPage /> : <ModuleDisabledFallback moduleName="Ordens de Serviço" />}
+        />
+        <Route
+          path="/service-orders/kanban"
+          element={has('service-orders') ? <ServiceOrdersKanbanPage /> : <ModuleDisabledFallback moduleName="Ordens de Serviço" />}
+        />
+        <Route
+          path="/service-orders/calendar"
+          element={has('service-orders') ? <ServiceOrdersCalendarPage /> : <ModuleDisabledFallback moduleName="Ordens de Serviço" />}
+        />
+        <Route
+          path="/service-orders/:id"
+          element={has('service-orders') ? <ServiceOrderDetailPage /> : <ModuleDisabledFallback moduleName="Ordens de Serviço" />}
         />
         <Route path="/control-center" element={<ControlCenterPage me={me} />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -19,6 +19,8 @@ export default defineConfig({
       '@aether/module-dashboard': resolve(root, 'modules/dashboard/dist/index.js'),
       '@aether/module-human-resources': resolve(root, 'modules/human-resources/dist/index.js'),
       '@aether/module-finance': resolve(root, 'modules/finance/dist/index.js'),
+      '@aether/module-inventory': resolve(root, 'modules/inventory/dist/index.js'),
+      '@aether/module-service-orders': resolve(root, 'modules/service-orders/dist/index.js'),
     },
   },
   test: {
