@@ -175,7 +175,11 @@ export class CoreController {
   @RequirePermission('core.settings.manage')
   async updateSetting(@Body() body: unknown, @Req() req: AetherRequest) {
     const parsed = z.object({ scope: z.string(), key: z.string(), value: z.unknown() }).parse(body);
-    await this.platform.core.shared.upsertSetting(req.aetherCtx!, parsed);
+    await this.platform.core.shared.upsertSetting(req.aetherCtx!, {
+      scope: parsed.scope,
+      key: parsed.key,
+      value: parsed.value ?? null,
+    });
     return { saved: true };
   }
 
