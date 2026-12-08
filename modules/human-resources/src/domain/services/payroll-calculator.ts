@@ -40,13 +40,13 @@ export function calculateEmployeePayrollItem(
     overtimeAmount = Money.fromScaled(otScaled, currency);
   }
 
-  const grossAmount = input.baseSalary.add(overtimeAmount).add(input.benefitsAmount);
+  const grossAmount = input.baseSalary.add(overtimeAmount).add(input.benefitsMonthly);
 
   if (input.contractType === 'PJ' || input.contractType === 'INTERN') {
     return {
       baseSalary: input.baseSalary,
       overtimeAmount,
-      benefitsAmount: input.benefitsAmount,
+      benefitsAmount: input.benefitsMonthly,
       grossAmount,
       inssDeduction: Money.zero(currency),
       irrfDeduction: Money.zero(currency),
@@ -76,7 +76,7 @@ export function calculateEmployeePayrollItem(
   return {
     baseSalary: input.baseSalary,
     overtimeAmount,
-    benefitsAmount: input.benefitsAmount,
+    benefitsAmount: input.benefitsMonthly,
     grossAmount,
     inssDeduction,
     irrfDeduction,
