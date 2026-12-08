@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 295" fill="none">
+  <g transform="translate(20, 6)">
+    <path d="M 99.8 20.0 L 177.3 65.2 L 177.3 129.4 L 154.9 92.6 L 154.9 77.2 L 104.2 46.9 L 66.4 104.5 L 55.0 85.6 L 96.3 22.0 Z" fill="#FFFFFF" />
+    <path d="M 100.2 200.0 L 22.7 154.8 L 22.7 90.6 L 45.1 127.4 L 45.1 142.8 L 95.8 173.1 L 133.6 115.5 L 145.0 134.4 L 103.7 198.0 Z" fill="#FFFFFF" />
+    <path d="M 86.8 27.5 L 61.5 66.7 L 44.1 77.7 L 96.8 163.7 L 95.3 166.2 L 62.5 147.3 L 22.7 80.2 L 22.7 64.8 Z" fill="#FFFFFF" />
+    <path d="M 113.2 192.5 L 138.5 153.3 L 155.9 142.3 L 103.2 56.3 L 104.7 53.8 L 137.5 72.7 L 177.3 139.8 L 177.3 155.2 Z" fill="#FFFFFF" />
+  </g>
+  <text x="120" y="262" text-anchor="middle" fill="#FFFFFF" font-family="Space Grotesk, Inter, sans-serif" font-size="46" font-weight="700" letter-spacing="10">DOT</text>
+  <text x="120" y="284" text-anchor="middle" fill="#A1A1AA" font-family="Inter, sans-serif" font-size="10.5" font-weight="500" letter-spacing="1.4">DESIGN, OPERAÇÃO E TECNOLOGIA</text>
+</svg>

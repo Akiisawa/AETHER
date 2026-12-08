@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import {
   generateLicenseKeyPair,
   signLicenseDocument,
@@ -11,6 +12,41 @@ import {
 import type { AetherDatabase } from '@aether/database';
 import { DomainRuleError, ForbiddenError, uuidv7, type ExecutionContext } from '@aether/validation';
 import type { AuditService } from './audit.service.js';
+
+function resolveWorkspaceRoot(): string {
+  let dir = process.cwd();
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(join(dir, 'pnpm-workspace.yaml'))) {
+      return dir;
+    }
+    const parent = resolve(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return process.cwd();
+}
+
+function loadOrCreateDevKeyPair(): Ed25519KeyPair {
+  // In automated tests keep isolated ephemeral keys unless explicitly configured
+  if (process.env.VITEST) {
+    return generateLicenseKeyPair();
+  }
+  const keyFile = resolve(resolveWorkspaceRoot(), '.aether-data', 'dev-ed25519.json');
+  if (existsSync(keyFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(keyFile, 'utf8')) as Partial<Ed25519KeyPair>;
+      if (parsed.publicKeyPem && parsed.privateKeyPem) {
+        return { publicKeyPem: parsed.publicKeyPem, privateKeyPem: parsed.privateKeyPem };
+      }
+    } catch {
+      // Regenerate below if corrupted
+    }
+  }
+  const generated = generateLicenseKeyPair();
+  mkdirSync(dirname(keyFile), { recursive: true });
+  writeFileSync(keyFile, JSON.stringify(generated, null, 2), 'utf8');
+  return generated;
+}
 
 export interface LicenseKeyConfig {
   publicKeyPem: string;
@@ -33,8 +69,8 @@ export class LicenseService {
     if (envPub) {
       this.keyPair = { publicKeyPem: envPub, privateKeyPem: envPriv ?? '' };
     } else {
-      // Runtime-generated Ed25519 key pair for local development & isolated tests
-      this.keyPair = generateLicenseKeyPair();
+      // Persistent Ed25519 key pair across local dev processes (seed, api, worker)
+      this.keyPair = loadOrCreateDevKeyPair();
     }
     this.offlineLicensePath = config?.offlineLicensePath ?? process.env.AETHER_OFFLINE_LICENSE_PATH;
   }

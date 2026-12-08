@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Button, EmptyState, Skeleton } from '@aether/ui';
 import { AppShell, type AuthMeResponse } from './components/AppShell';
@@ -27,12 +27,13 @@ const queryClient = new QueryClient({
 });
 
 function ModuleDisabledFallback({ moduleName }: { moduleName: string }) {
+  const navigate = useNavigate();
   return (
     <EmptyState
       title={`Módulo ${moduleName} desabilitado`}
       description="Este módulo não está habilitado para o tenant atual. Todos os dados históricos permanecem preservados e podem ser reativados no AETHER Control Center."
       action={
-        <Button variant="primary" size="sm" onClick={() => (window.location.href = '/control-center')}>
+        <Button variant="primary" size="sm" onClick={() => navigate('/control-center')}>
           Gerenciar no Control Center
         </Button>
       }

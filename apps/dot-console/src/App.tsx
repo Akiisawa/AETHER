@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, KeyRound, LogOut, PackageCheck, Plus, Server, ShieldAlert } from 'lucide-react';
-import { Badge, Button, Card, DotSignature, formatCurrencyBrl, formatDateTimeBr, Input, Modal, Select } from '@aether/ui';
+import { Badge, Button, Card, DotEmblem, DotLogoLockup, DotSignature, formatCurrencyBrl, formatDateTimeBr, Input, Modal, Select } from '@aether/ui';
 
 const qc = new QueryClient();
 
@@ -185,10 +185,13 @@ function DotConsoleWorkspace({
 
   return (
     <div className="min-h-screen bg-[#09090B] text-[#F4F4F5]">
-      <header className="border-b border-[#29292E] bg-[#0F0F12] px-6 py-4 flex items-center justify-between">
+      <header className="border-b border-[#29292E] bg-[#0F0F12] px-6 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <div className="font-institutional text-base font-semibold tracking-[0.16em] text-[#FFFFFF]">
-            DOT CONSOLE
+          <div className="flex items-center gap-2.5">
+            <DotEmblem size={24} />
+            <div className="font-institutional text-base font-bold tracking-[0.2em] text-[#FFFFFF]">
+              DOT <span className="font-medium tracking-[0.14em] text-[#A1A1AA]">CONSOLE</span>
+            </div>
           </div>
           <Badge variant="accent">Governança AETHER · Equipe DOT</Badge>
         </div>
@@ -410,10 +413,13 @@ export function App() {
   if (!token || !operator) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#09090B] p-4">
+        <div className="mb-6">
+          <DotLogoLockup orientation="vertical" emblemSize={64} showSubtitle />
+        </div>
         <Card className="w-full max-w-md p-6 space-y-4">
           <div className="border-b border-[#29292E] pb-3">
-            <div className="font-institutional text-base font-semibold tracking-[0.16em] text-[#FFFFFF]">
-              DOT CONSOLE
+            <div className="font-institutional text-sm font-semibold tracking-[0.16em] text-[#FFFFFF]">
+              DOT CONSOLE · GOVERNANÇA AETHER
             </div>
             <p className="mt-1 text-xs text-[#A1A1AA]">
               Acesso restrito à equipe comercial, engenharia de release e suporte DOT.

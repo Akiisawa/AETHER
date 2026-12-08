@@ -68,6 +68,24 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
   });
 
   if (existing) {
+    // Self-heal dev license if local Ed25519 key rotated prior to persistent dev-ed25519.json
+    const currentLicense = await core.licensing.getActiveLicenseStatus(existing.id);
+    if (!currentLicense.valid && currentLicense.status === 'INVALID_SIGNATURE') {
+      await core.dotConsole.issueSignedLicenseForTenant({
+        tenantId: existing.id,
+        environment: 'CLOUD',
+        planCode: 'ENTERPRISE_MODULAR',
+        modules: ['dashboard', 'human-resources', 'finance'],
+        maxUsers: 150,
+        validityDays: 365,
+        gracePeriodDays: 15,
+        contractRef: `DOT-${new Date().getFullYear()}-APEX-INDUSTRIAL`,
+      });
+      logger.info('Refreshed local development Ed25519 license for demo tenant', {
+        tenantId: existing.id,
+      });
+    }
+
     const comp = await db.withTenant(existing.id, async (tx) => {
       const r = await tx.query<{ id: string }>(
         `SELECT id FROM core.companies WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
