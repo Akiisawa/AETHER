@@ -336,7 +336,7 @@ export async function seedDemoEnvironment(platform: AetherPlatform): Promise<{
     costCenterId: ccOps.id,
     positionId: posOps.id,
     fullName: 'Lucas Eduardo Barreto',
-    cpf: '26849152890',
+    cpf: '26849152882',
     phone: '(19) 99402-5120',
     hireDate: '2025-05-12',
     contractType: 'CLT',

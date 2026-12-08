@@ -10,13 +10,26 @@ import type { AetherDatabaseConfig, SqlClient, SqlQueryResult } from './types.js
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function resolveWorkspaceRoot(): string {
+  let dir = process.cwd();
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(join(dir, 'pnpm-workspace.yaml'))) {
+      return dir;
+    }
+    const parent = resolve(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return process.cwd();
+}
+
 function resolveMigrationsDir(): string {
   const currentDir = dirname(fileURLToPath(import.meta.url));
   const candidate = resolve(currentDir, '../migrations');
   if (existsSync(candidate)) {
     return candidate;
   }
-  return resolve(process.cwd(), 'packages/database/migrations');
+  return resolve(resolveWorkspaceRoot(), 'packages/database/migrations');
 }
 
 class PGliteTransactionClient implements SqlClient {
@@ -72,10 +85,13 @@ export class AetherDatabase {
   static fromEnv(): AetherDatabase {
     const rawDriver = (process.env.AETHER_DB_DRIVER ?? 'pglite').toLowerCase();
     const driver = rawDriver === 'postgres' ? 'postgres' : 'pglite';
+    const rawDir = process.env.AETHER_PGLITE_DIR ?? '.aether-data/pglite';
+    const resolvedDir =
+      rawDir === 'memory://' ? 'memory://' : resolve(resolveWorkspaceRoot(), rawDir);
     return new AetherDatabase({
       driver,
       connectionString: process.env.DATABASE_URL,
-      pgliteDataDir: process.env.AETHER_PGLITE_DIR ?? './.aether-data/pglite',
+      pgliteDataDir: resolvedDir,
     });
   }
 
